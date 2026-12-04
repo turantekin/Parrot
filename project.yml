@@ -73,6 +73,9 @@ targets:
         com.apple.security.app-sandbox: true
         com.apple.security.device.audio-input: true
         com.apple.security.device.microphone: true
+        # Screen recording's "only when my camera is on": lets the sandbox read
+        # whether a camera is in use (CameraActivity). No camera is opened.
+        com.apple.security.device.camera: true
         # Outbound HTTPS for the Claude copilot API.
         com.apple.security.network.client: true
         # Read-only use of the Mac's own calendars (EventKit): names meetings
@@ -99,11 +102,11 @@ targets:
         NSMicrophoneUsageDescription: "Parrot records your microphone so it can transcribe your side of the meeting on-device."
         # Shown when macOS asks for Screen Recording, which Parrot uses to capture
         # system audio via ScreenCaptureKit. Also lives here so xcodegen keeps it.
-        NSScreenCaptureUsageDescription: "Parrot captures system audio from your meetings via screen recording. Only audio is used — never screen content."
+        NSScreenCaptureUsageDescription: "Parrot records your screen during calls only if you turn on Screen Recording in Settings. On macOS 14 it also captures system audio this way. Recordings stay on your Mac."
         # macOS 15+: shown by the audio-only "System Audio Recording" consent
         # prompt (Core Audio process tap). This replaces the Screen Recording
         # ask on modern macOS; without the key the tap is silently denied.
-        NSAudioCaptureUsageDescription: "Parrot records your meeting's audio (what you hear) to transcribe it on-device. It never sees your screen."
+        NSAudioCaptureUsageDescription: "Parrot records your meeting's audio (what you hear) to transcribe it on-device."
         # macOS 14+ calendar prompt (EventKit full access — needed to read
         # events; Parrot never writes to the calendar). Opt-in: asked only
         # when the user clicks Connect Calendar.

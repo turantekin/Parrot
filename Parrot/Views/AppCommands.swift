@@ -79,6 +79,20 @@ enum MeetingActions {
         }
     }
 
+    /// The screen recording with both sides of the audio, in
+    /// Downloads. Re-encoding takes a moment; the toolbar shows "Working…".
+    static func exportVideo(_ meeting: Meeting) async throws -> URL {
+        let url = try await ScreenVideoExport.export(meeting)
+        NSWorkspace.shared.selectFile(url.path, inFileViewerRootedAtPath: url.deletingLastPathComponent().path)
+        return url
+    }
+
+    static func exportVideoShowingErrors(_ meeting: Meeting) {
+        Task {
+            do { _ = try await exportVideo(meeting) } catch { NSAlert(error: error).runModal() }
+        }
+    }
+
     private static func write(_ content: Data, for meeting: Meeting, ext: String) {
         let filename = meeting.title.replacingOccurrences(of: " ", with: "_")
         if let url = try? ExportService.save(content, filename: filename, extension: ext) {
@@ -178,6 +192,11 @@ struct ParrotCommands: Commands {
                 session.selectedMeeting.map { MeetingActions.exportSRT($0) }
             }
             .disabled(session.selectedMeeting == nil)
+
+            Button("Export Video with Audio") {
+                session.selectedMeeting.map { MeetingActions.exportVideoShowingErrors($0) }
+            }
+            .disabled(session.selectedMeeting.map(ScreenVideoExport.hasVideo) != true)
         }
 
         // Edit: ⌘F focuses the sidebar search; ⌘K asks across meetings.
@@ -306,11 +325,19 @@ struct MeetingContextMenu: ViewModifier {
                     Button("Report (PDF)") { MeetingActions.exportPDF(meeting) }
                         .disabled(!ReportPDF.hasReport(meeting))
                     Button("Subtitles (SRT)") { MeetingActions.exportSRT(meeting) }
+                    if ScreenVideoExport.hasVideo(meeting) {
+                        Button("Video with Audio") { MeetingActions.exportVideoShowingErrors(meeting) }
+                    }
                 }
                 .disabled(meeting.segments.isEmpty)
 
                 Button("Show Audio File in Finder") { MeetingActions.revealAudio(meeting) }
                     .disabled(!MeetingActions.audioFileExists(meeting))
+                if ScreenVideoExport.hasVideo(meeting), let video = meeting.screenVideoPath {
+                    Button("Show Screen Recording in Finder") {
+                        NSWorkspace.shared.selectFile(video, inFileViewerRootedAtPath: (video as NSString).deletingLastPathComponent)
+                    }
+                }
 
                 Divider()
 

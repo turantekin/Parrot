@@ -34,7 +34,8 @@ extension RecordingManager {
         let meetings = (try? modelContext.fetch(FetchDescriptor<Meeting>())) ?? []
         let items = meetings.map {
             Retention.Item(id: $0.id, date: $0.importedAt ?? $0.date,
-                           hasAudio: $0.systemAudioPath.nilIfEmpty != nil || $0.micAudioPath?.nilIfEmpty != nil,
+                           hasAudio: $0.systemAudioPath.nilIfEmpty != nil || $0.micAudioPath?.nilIfEmpty != nil
+                               || $0.screenVideoPath?.nilIfEmpty != nil,
                            finished: $0.status == .done || $0.status == .failed)
         }
         let due = Retention.due(items, now: now, audioDays: audioDays, meetingDays: meetingDays)
@@ -44,11 +45,14 @@ extension RecordingManager {
         }
         for id in due.audio {
             guard let m = byID[id] else { continue }
-            for path in [m.systemAudioPath.nilIfEmpty, m.micAudioPath?.nilIfEmpty].compactMap({ $0 }) {
+            // The screen recording goes with the audio (same clean-up rule).
+            for path in [m.systemAudioPath.nilIfEmpty, m.micAudioPath?.nilIfEmpty,
+                         m.screenVideoPath?.nilIfEmpty].compactMap({ $0 }) {
                 try? FileManager.default.removeItem(atPath: path)
             }
             m.systemAudioPath = ""
             m.micAudioPath = nil
+            m.screenVideoPath = nil
         }
         if !due.audio.isEmpty { try? modelContext.save() }
         if !due.audio.isEmpty || !due.meetings.isEmpty {

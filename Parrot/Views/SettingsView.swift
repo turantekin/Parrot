@@ -76,6 +76,10 @@ struct SettingsView: View {
         transcriptionLanguage == "auto" || LanguageRouter.parakeetLanguages.contains(transcriptionLanguage)
     }
     @AppStorage("echoCancellationEnabled") private var echoCancellation = true
+    @AppStorage(ScreenRecorder.enabledKey) private var screenRecording = false
+    @AppStorage(ScreenRecorder.scopeKey) private var screenScope = ScreenRecorder.Scope.callApp.rawValue
+    @AppStorage(ScreenRecorder.whenKey) private var screenWhen = ScreenRecorder.When.camera.rawValue
+    @State private var screenPermission = ScreenRecorder.hasPermission
     @AppStorage(TranscriptionBackend.defaultsKey) private var transcriptionBackend = TranscriptionBackend.local.rawValue
     @AppStorage("polishAfterCall") private var polishAfterCall = false
     @AppStorage(TranscriptPolisher.onDeviceKey) private var polishOnDevice = false
@@ -241,7 +245,7 @@ struct SettingsView: View {
                 SettingsRow(first: true) {
                     HStack(spacing: 12) {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("Audio files")
+                            Text("Recordings (audio and screen)")
                                 .font(Theme.Typography.body)
                             Text(path)
                                 .font(Theme.Typography.secondary)
@@ -295,6 +299,53 @@ struct SettingsView: View {
 
     private var recordingPage: some View {
         SettingsPage {
+            SettingsCard(title: "Screen Recording",
+                         blurb: "Parrot can record the screen with each call, as video only, kept on this Mac beside the audio. It is never sent to any AI.") {
+                SettingsToggleRow(
+                    title: "Record the screen during calls",
+                    detail: "Needs Screen Recording permission. During a call, Record screen starts, pauses or resumes it at any time. Plays back in step with the audio, and is cleaned up with the audio.",
+                    first: true,
+                    isOn: $screenRecording
+                )
+                if screenRecording {
+                    SettingsRow {
+                        Picker("When", selection: $screenWhen) {
+                            Text("Only when my camera is on (skips audio calls like WhatsApp)")
+                                .tag(ScreenRecorder.When.camera.rawValue)
+                            Text("Every call")
+                                .tag(ScreenRecorder.When.always.rawValue)
+                            Text("Only when I press Record screen")
+                                .tag(ScreenRecorder.When.manual.rawValue)
+                        }
+                        .pickerStyle(.radioGroup)
+                    }
+                    SettingsRow {
+                        Picker("What", selection: $screenScope) {
+                            Text("Only the call window (Zoom, Teams, Meet)")
+                                .tag(ScreenRecorder.Scope.callApp.rawValue)
+                            Text("The whole screen")
+                                .tag(ScreenRecorder.Scope.display.rawValue)
+                        }
+                        .pickerStyle(.radioGroup)
+                    }
+                    if !screenPermission {
+                        SettingsRow(tint: Theme.Colors.alertFill) {
+                            HStack {
+                                Hint("Screen Recording isn't allowed yet. Until it is, calls record audio only.")
+                                Spacer()
+                                Button("Allow…") {
+                                    screenPermission = ScreenRecorder.requestPermission()
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            .onChange(of: screenRecording) { _, on in
+                if on, !ScreenRecorder.hasPermission { screenPermission = ScreenRecorder.requestPermission() }
+            }
+            .onAppear { screenPermission = ScreenRecorder.hasPermission }
+
             SettingsCard(title: "Echo Cancellation") {
                 SettingsToggleRow(
                     title: "Cancel speaker echo from the mic",
@@ -306,7 +357,7 @@ struct SettingsView: View {
 
             SettingsCard(title: "Input") {
                 SettingsRow(first: true) {
-                    Hint("System audio comes straight from macOS (audio only, never the screen); the microphone uses your default input device.")
+                    Hint("System audio comes straight from macOS; the microphone uses your default input device. The screen is recorded only when Screen Recording above is on.")
                 }
             }
 
@@ -651,7 +702,7 @@ struct SettingsView: View {
     private func providerConfig(for kind: CopilotProviderKind) -> some View {
         switch kind {
         case .claude:
-            SettingsLabeledRow(title: "Claude", detail: "Best quality. Needs a key. Transcript text is sent, audio never.") {
+            SettingsLabeledRow(title: "Claude", detail: "Best quality. Needs a key. Transcript text is sent, never audio or the screen.") {
                 Button("Open API Keys") { section = .apiKeys }
             }
             SettingsRow {
@@ -738,7 +789,7 @@ struct SettingsView: View {
 
     private var apiKeysPage: some View {
         SettingsPage {
-            SettingsCard(title: "Claude", blurb: "Powers the Assistant. Only transcript text is sent; audio never leaves your Mac.") {
+            SettingsCard(title: "Claude", blurb: "Powers the Assistant. Only transcript text is sent; audio and screen recordings never leave your Mac.") {
                 SettingsRow(first: true) {
                     ProviderKeyField(
                         label: "Claude API key",

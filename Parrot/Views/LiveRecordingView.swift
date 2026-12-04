@@ -105,6 +105,11 @@ struct LiveRecordingView: View {
             consentButton
                 .padding(.trailing, Theme.Metrics.controlGap)
 
+            if UserDefaults.standard.bool(forKey: ScreenRecorder.enabledKey) {
+                screenButton
+                    .padding(.trailing, Theme.Metrics.controlGap)
+            }
+
             muteButton
                 .padding(.trailing, Theme.Metrics.controlGap)
 
@@ -200,6 +205,35 @@ struct LiveRecordingView: View {
                     : "Turn the Assistant off. Recording and transcript keep going, and nothing more is spent.")
                 .padding(.trailing, Theme.Metrics.controlGap)
         }
+    }
+
+    // MARK: - Record screen
+
+    /// Shows whether the screen is being recorded, and starts, pauses or
+    /// resumes it. Pressing it overrides the camera rule for this call.
+    private var screenButton: some View {
+        let state = recordingManager.screenState
+        let look: (title: String, icon: String, color: Color) = switch state {
+        case .off, .waitingForCamera: ("Record screen", "rectangle.dashed.badge.record", Theme.Colors.ink2)
+        case .recording: ("Screen", "record.circle", Theme.Colors.stop)
+        case .paused: ("Screen paused", "pause.circle", Theme.Colors.warn)
+        }
+        let help: String = switch state {
+        case .off: "Record the call window from now on, in step with the audio."
+        case .waitingForCamera: "Starts by itself when your camera turns on. Click to start now."
+        case .recording: "Recording the call window. Click to pause; nothing is captured while paused."
+        case .paused: "Paused: nothing is being captured. Click to resume."
+        }
+        return Button {
+            Task { await recordingManager.toggleScreenRecording() }
+        } label: {
+            Label(look.title, systemImage: look.icon)
+                .font(.appHeadline)
+                .foregroundStyle(look.color)
+        }
+        .buttonStyle(.plain)
+        .disabled(recordingManager.isStopping || recordingManager.screenBusy)
+        .help(recordingManager.screenError.map { "\(help)\n\nLast try failed: \($0)" } ?? help)
     }
 
     // MARK: - Mute me

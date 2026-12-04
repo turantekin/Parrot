@@ -22,6 +22,12 @@ that is one you make yourself, and here is the complete list.</p>
 <ul>
   <li>Audio recordings. They are written to your disk and never uploaded
   anywhere by anything, ever. No exceptions, no telemetry, no accounts.</li>
+  <li>Screen recordings, when you turn them on. Same rule as
+  the audio: on your disk only. Never sent to Claude, cloud transcription, AI
+  apps or webhooks. They leave only when you export a video yourself.</li>
+  <li>Camera: with screen recording on, Parrot checks whether a camera is <em>in use</em> (the
+  green-light information) to decide when to record the screen. It never
+  opens a camera or sees its picture.</li>
   <li>Transcription, by default: the Whisper model runs on your machine and
   works with the network cable unplugged.</li>
   <li>Meetings, transcripts, insights, reports: a local database in the app's
@@ -110,8 +116,8 @@ and after that everything runs offline.</p>
   copies your notice to paste into the call chat, or notes that everyone agreed
   out loud. The record stays with the meeting and shows in its report and
   exports.</li>
-  <li><strong>Automatic clean-up.</strong> Delete call audio (keeping transcript
-  and report) and/or whole meetings after a set number of days. An imported recording counts from the day you imported it, not the file's own date.</li>
+  <li><strong>Automatic clean-up.</strong> Delete call audio and screen
+  recordings (keeping transcript and report) and/or whole meetings after a set number of days. An imported recording counts from the day you imported it, not the file's own date.</li>
 </ul>
 <p>Each meeting also shows a <strong>What left this Mac</strong> line under its
 title, built from that meeting's own record: which service got audio or text,
