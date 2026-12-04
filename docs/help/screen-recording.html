@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="keywords" content="screen recording, record screen, video, camera, webcam, call window, meet, zoom, teams, whatsapp, pause screen, resume screen, pop out, export video, share video, mp4, screen paused">
+<title>Recording the screen</title>
+<link rel="canonical" href="https://openparrot.app/help/screen-recording.html">
+<!-- The guide's home is openparrot.app/help. GitHub Pages sends visitors there; the in-app copy stays put. -->
+<script>if (location.hostname === "turantekin.github.io") location.replace("https://openparrot.app/help/screen-recording.html" + location.hash);</script>
+<link rel="stylesheet" href="help.css">
+</head>
+<body>
+<a class="crumb" href="index.html">← Parrot Help</a>
+
+<h1>Recording the screen</h1>
+<p>Besides the two audio tracks, Parrot can record the call itself:
+the faces, the slides someone shares, the demo on screen. The video stays on
+your Mac next to the audio, plays back in step with it on the meeting page,
+and is never sent to any AI.</p>
+
+<h2>Turning it on</h2>
+<p>Go to Settings &rarr; Recording &rarr; <strong>Screen Recording</strong>
+and switch on <strong>Record the screen during calls</strong>. It's off until
+you do. macOS then asks for <strong>Screen Recording</strong> permission. If
+Parrot was already open when you allowed it, quit it and open it again:
+macOS only hands the permission over after a restart. Until it's allowed, calls
+record audio only, exactly as before.</p>
+
+<h2>When it records</h2>
+<ul>
+  <li><strong>Only when my camera is on</strong> (the default). The screen
+  recording starts the moment any camera on your Mac is in use, even halfway
+  through a call. An audio-only call, like a WhatsApp or phone call, never
+  gets a video. Turning the camera off later doesn't stop it: people often
+  switch the camera off right when they share their screen.</li>
+  <li><strong>Every call.</strong> From the start of every recording.</li>
+  <li><strong>Only when I press Record screen.</strong> Never on its own.</li>
+</ul>
+
+<h2>What it records</h2>
+<ul>
+  <li><strong>Only the call window</strong> (the default). Parrot
+  looks at the app using your microphone and records its call window by
+  itself, cropped to that window. A window with "Meet", "Zoom", "Teams" or a
+  similar word in its title wins, so Google Meet in Chrome is recorded
+  without your other Chrome tabs and windows. Other windows on top of it
+  stay out of the video. If no call window is found, it records that app's
+  windows, and if no app is using the mic, the whole screen.</li>
+  <li><strong>The whole screen.</strong> Everything except Parrot's own
+  windows.</li>
+</ul>
+
+<h2>The Record screen button</h2>
+<p>During a call, the call screen has a <strong>Record screen</strong>
+button next to <strong>Mute me</strong>. The same control is in the menu bar
+icon. It always shows where things stand:</p>
+<ul>
+  <li><strong>Record screen</strong>: not recording yet. Click to start now.
+  If it's waiting for your camera, the tooltip says so.</li>
+  <li><strong>Screen</strong> in red: recording. Click to pause.</li>
+  <li><strong>Screen paused</strong>: nothing is being captured. Click to
+  resume.</li>
+</ul>
+<p>Once you press it, the camera rule stops acting for the rest of that
+call: you're in charge. Pausing really stops the capture, so use it before
+you show something private.</p>
+
+<h2>Watching it back</h2>
+<p>Open the meeting. Under the audio player there's the screen recording,
+following the player: play, pause, the scrubber, the speed buttons and
+clicking a transcript line all move it too. <strong>Pop out</strong> opens it
+in its own window that you can make as big as you like. Stretches where you
+paused show <strong>Screen paused</strong>. <strong>Hide screen</strong> folds
+it away.</p>
+
+<h2>Sharing it</h2>
+<p><strong>Share &rarr; Export Video with Audio</strong> (also in the File
+menu and the meeting's right-click menu) makes one movie of the call: the
+screen with both sides of the audio, lined up the way the meeting page plays
+them. It lands in Downloads as an <code>.mp4</code> that plays anywhere. If
+your Mac can't make that one, you get a <code>.mov</code> with the two sides
+as separate audio tracks, which QuickTime plays together. Long calls take a
+little while; the toolbar shows <strong>Working…</strong>.</p>
+
+<h2>Size on disk</h2>
+<p>The video is HEVC at 10 frames a second, at most 1920 pixels wide: about
+0.3 to 0.7 GB an hour, depending on how much moves on screen. Settings
+&rarr; Privacy &rarr; <strong>Automatic Clean-up</strong> deletes screen
+recordings together with the audio, and deleting a meeting deletes its
+video. Right-click a meeting &rarr; <strong>Show Screen Recording in
+Finder</strong> to find the file.</p>
+
+<h2>Privacy</h2>
+<p>The screen recording never leaves your Mac: not to Claude, not to cloud
+transcription, not to AI apps connected to your meetings, not to webhooks.
+Recording people's screens is recording them, so the same rules as for audio
+apply: tell everyone on the call. See <a href="privacy.html">What leaves your
+Mac</a>.</p>
+
+</body>
+</html>

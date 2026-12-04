@@ -41,7 +41,7 @@ struct AIAppsStep: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Not private like the rest of Parrot")
                         .font(Theme.Typography.cardTitle)
-                    Text("When you ask, what the app reads goes to its company (Anthropic, OpenAI or Cursor's AI provider) under your account. It stays off until you connect, and never sees audio, API keys or on-device-only meetings.")
+                    Text("When you ask, what the app reads goes to its company (Anthropic, OpenAI or Cursor's AI provider) under your account. It stays off until you connect, and never sees audio, screen recordings, API keys or on-device-only meetings.")
                         .font(Theme.Typography.secondary)
                         .foregroundStyle(Theme.Colors.ink2)
                         .fixedSize(horizontal: false, vertical: true)

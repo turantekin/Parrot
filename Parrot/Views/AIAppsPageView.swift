@@ -216,7 +216,7 @@ struct AIAppsPageView: View {
                     .fixedSize()
                 }
                 SettingsRow {
-                    Text("Never shown: meetings marked on-device only, audio, API keys and settings. AI apps can't change, delete or record meetings. Profile suggestions wait for your review.")
+                    Text("Never shown: meetings marked on-device only, audio, screen recordings, API keys and settings. AI apps can't change, delete or record meetings. Profile suggestions wait for your review.")
                         .font(Theme.Typography.secondary)
                         .foregroundStyle(Theme.Colors.ink2)
                         .fixedSize(horizontal: false, vertical: true)

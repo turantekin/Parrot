@@ -90,6 +90,7 @@ enum ProfileTest {
         testCloudGate()
         testRedactor()
         testRetention()
+        testScreenRecorder()
         testPrivacyLedgerAndConsent()
         testLiveLabelStability()
         testAskRoute()
@@ -1172,9 +1173,10 @@ enum ProfileTest {
         check("report body omits diagnostics when declined",
               !BugReport.body(text: "x", includeDiagnostics: false,
                               includeScreenshot: false).contains("macOS"))
-        // Diagnostics are a fixed two lines: anything else means something new
-        // (and possibly identifying) started riding along.
-        check("diagnostics stay two lines", BugReport.diagnostics().count == 2)
+        // Diagnostics are a fixed three lines (the third is the screen
+        // recording settings, nothing identifying): anything else means
+        // something new (and possibly identifying) started riding along.
+        check("diagnostics stay three lines", BugReport.diagnostics().count == 3)
 
         let url = BugReport.issueURL(kind: .idea, title: "Tabs & spaces #1", body: "one\ntwo")
         check("issue url targets the repo's new-issue form",

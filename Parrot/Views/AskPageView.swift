@@ -348,7 +348,7 @@ struct AskPageView: View {
         if switching?.askRunsLocally == true {
             return "Search runs on this Mac, and your local model writes the answer. Nothing leaves your Mac."
         }
-        return "Search runs on this Mac. The few best passages and this chat's recent messages (never audio) go to your AI to write the answer."
+        return "Search runs on this Mac. The few best passages and this chat's recent messages (never audio or screen recordings) go to your AI to write the answer."
     }
 
     // MARK: Actions

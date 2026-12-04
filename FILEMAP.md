@@ -15,13 +15,14 @@ tree. Line counts are rough — they flag which files are worth reading whole.
 | `Parrot/ToneHarness.swift` | 180 | `--nudge-replay [id] [--store path]` (a saved call through the live nudge rules, on a copy of the store, with the time it took), `--tone-snapshot <png>` (report card collapsed with one moment playing, pill, banner; light + dark), `--pill-test [png]` (a real pill on screen, captured with ScreenCaptureKit to prove it's left out; `PILL_TEST_SHARED=1` is the control) |
 | `Parrot/ProfileTest+Nudges.swift` | 387 | `--profile-test` checks for live nudges, the tone timeline, seconds-based talk share and gauges the Assistant can't read yet (null, not 0) |
 | `Parrot/ReportPDFHarness.swift` | 190 | `--report-pdf <out.pdf> [meeting id or row] [--store path]`: a meeting's Export PDF plus a PNG per page, on a copy of the store; no meeting = the demo call (investor pitch with a scorecard); `REPORT_PDF_PAPER=a4\|letter` |
+| `Parrot/ProfileTest+Screen.swift` | 35 | `--profile-test` checks for the screen recorder's pure rules (app matching, capture size, bit rate) |
 | `Parrot/ProfileTest+ReportPDF.swift` | 50 | `--profile-test` checks for the Export PDF's HTML (sections, scorecards, escaping, nothing from the transcript or notes) |
 
 ## Models (SwiftData `@Model` + Codable values)
 
 | File | L | Purpose |
 |---|---|---|
-| `Models/Meeting.swift` | 470 | `Meeting` record + `MeetingStatus` lifecycle + per-speaker names/embeddings, same name = same person (`mergeSameNamedSpeakers`, keyed by `SpeakerNameOptions.key`); AI `about`; default-title rule; report template snapshot; the report a rewrite replaced (undo) |
+| `Models/Meeting.swift` | 470 | `Meeting` record + `MeetingStatus` lifecycle + per-speaker names/embeddings, same name = same person (`mergeSameNamedSpeakers`, keyed by `SpeakerNameOptions.key`); AI `about`; default-title rule; report template snapshot; the report a rewrite replaced (undo); screen recording: `screenVideoPath`, `screenVideoOffset`, `screenPauseRanges` |
 | `Models/TranscriptSegment.swift` | 34 | One diarized, timestamped utterance |
 | `Models/Insight.swift` | 65 | `CallInsight` (stored) and `Insight` (live value) |
 | `Models/CallProfile.swift` | 180 | Per-call-type prompt config: kinds, sentiment gauges; report choice (classic / preset / custom), sharing ids, last 5 saved versions |
@@ -39,9 +40,12 @@ tree. Line counts are rough — they flag which files are worth reading whole.
 
 | File | L | Purpose |
 |---|---|---|
-| `Services/RecordingManager.swift` | 1496 | Orchestrates a recording session end-to-end; the hub; echo dedupe (`isBleed` drops a Me line whose words mostly repeat an other-side line close by, scored on the Me line so their short word can't delete mine, a 1-2 word line only once the echo gate heard the speakers; `strippingEcho` cuts their words out of a Me line once the call's echo gate has fired; `dedupedEcho` does both for the post-call polish); `justFinished` (the window's "Call saved" sheet); `writeReport` (Write report on a saved meeting); `writeAbout` (AI title + About after the report, backfilled on open); "Still recording?" reminder; live speaker sweeps (stable/window mapping, power pacing) |
+| `Services/RecordingManager.swift` | 1496 | Orchestrates a recording session end-to-end; the hub; echo dedupe (`isBleed` drops a Me line whose words mostly repeat an other-side line close by, scored on the Me line so their short word can't delete mine, a 1-2 word line only once the echo gate heard the speakers; `strippingEcho` cuts their words out of a Me line once the call's echo gate has fired; `dedupedEcho` does both for the post-call polish); `justFinished` (the window's "Call saved" sheet); `writeReport` (Write report on a saved meeting); `writeAbout` (AI title + About after the report, backfilled on open); "Still recording?" reminder; live speaker sweeps (stable/window mapping, power pacing); screen recording: `screenState`, camera watch, `toggleScreenRecording`, finishing the video with its offset and pauses |
 | `Services/CallAbout.swift` | 100 | Pure: the title + "About this call" prompt (misheard-name rule), report or transcript opening as input, JSON / "Title:" line parsing and clipping |
 | `Services/AudioCaptureManager.swift` | 1120 | System audio (tap on 15+, SCK on 14.x/rescue) + mic tap, buffer conversion; once-a-minute echo log with the mic volume slider; `PARROT_AEC_DUMP=1` saves the canceller's raw mic + paired reference (`AECDump`) |
+| `Services/CameraActivity.swift` | 50 | Screen recording: is any camera in use (CoreMediaIO "running somewhere", never opens one); the screen recording waits for it by default |
+| `Services/ScreenVideoExport.swift` | 105 | Screen recording: Export Video with Audio: screen video at its offset + both audio tracks → HEVC/AAC .mp4 in Downloads, passthrough .mov if the encode fails |
+| `Services/ScreenRecorder.swift` | 280 | Screen recording: ScreenCaptureKit video of the call window (`bestWindow`: a call word in the title, else the biggest), else the call app's windows, else the whole screen → fragmented HEVC .mov beside the audio, 5 fps, ≤1920 wide; `startOffset` lines it up with the audio clock; pure helpers `matches`, `pixelSize`, `bitRate` |
 | `Services/SystemAudioTap.swift` | 294 | Core Audio process tap: audio-only capture, no Screen Recording (macOS 15+) |
 | `Services/EchoCanceller.swift` | 277 | Swift wrapper over vendored SpeexDSP AEC; pairs each mic frame with reference 20 ms fresher than it arrives (holds the mic for it, 100 ms fail-safe, restarts resync); via `EchoStats`, how much echo it removes while they talk, for the minute log; `onPairs` hands its exact input to the `PARROT_AEC_DUMP` writer |
 | `Services/EchoGate.swift` | 163 | Pure: skips a Me clip (or a Deepgram Me line, judged on the mic envelope over its words' span) whose loudness just follows the other side's (speaker echo), once the call shows the mic hears the speakers (over the last minute, or while they talk in the minute before the clip) |
@@ -109,7 +113,7 @@ tree. Line counts are rough — they flag which files are worth reading whole.
 | `Views/DashboardView.swift` | 420 | Landing stats (word count cached per meeting) + recent meetings |
 | `Views/CopilotHomeCard.swift` | 110 | Home card: turn on Copilot, finish setup, waiting for the model, just turned on |
 | `Views/WhatsNewCard.swift` | 39 | Home card once per version after an update: headline, highlights, Read the full story (changelog anchor), Got it |
-| `Views/LiveRecordingView.swift` | 781 | In-call screen: chat bubbles, mic level, side tabs; top-bar Assistant On/Off switch |
+| `Views/LiveRecordingView.swift` | 781 | In-call screen: chat bubbles, mic level, side tabs; top-bar Assistant On/Off switch; screen recording: Record screen button (start / pause / resume, shows the screen state) |
 | `Views/CopilotPanelView.swift` | 770 | Live insight cards, pinned blockers, suggested replies |
 | `Views/BriefViews.swift` | 147 | Brief summary line, documents-in-play row, live "Briefed" card (dashboard + copilot panel) |
 | `Views/SettingsCards.swift` | 191 | Settings building blocks: page, titled card, row (optional header tint), tag chip (the landing-page window look) |
@@ -142,9 +146,10 @@ tree. Line counts are rough — they flag which files are worth reading whole.
 | `Views/OllamaModelStatusView.swift` | 65 | Settings → Copilot model status, a thin view over OllamaService |
 | `Views/AudioImport.swift` | 108 | Drag-drop / file import of existing audio |
 | `Views/AppCommands.swift` | 319 | `AppSession`, menu commands, context menus, notifications |
-| `Views/MenuBarView.swift` | 223 | Menu bar extra: words-heard line, Turn Assistant On/Off mid-call, next call (Join & Record), profile picker, last call (open/copy report), Ask, X follow/say hi; `MenuBarLabel` draws the parrot + call time + muted mic as one template image |
+| `Views/MenuBarView.swift` | 223 | Menu bar extra: words-heard line, Turn Assistant On/Off mid-call, next call (Join & Record), profile picker, last call (open/copy report), Ask, X follow/say hi; `MenuBarLabel` draws the parrot + call time + muted mic as one template image; screen recording: Record / Pause / Resume Screen Recording |
 | `Views/Theme.swift` | 160 | Single source of colors, fonts, metrics |
 | `Views/NudgePill.swift` | 156 | The floating nudge pill (non-activating panel, hidden from screen capture) and the Copilot panel's nudge banner |
+| `Views/ScreenVideoPanel.swift` | 190 | Screen recording: the meeting page's screen video at its own shape, no controls of its own; `VideoDriver` follows the audio bar (one seek at a time, play once it lands, correct drift over 1 s) |
 | `Views/ToneTimelineCard.swift` | 213 | Report card "How the call went": talk bars, mood line, numbered moments (first 5, then Show all) with Play that turns into Stop |
 | `Views/AutomationSettingsViews.swift` | 250 | Login item row, Call Detection + Calendar cards, detected-call banner |
 | `Views/AskPageView.swift` | ~330 | Ask Parrot page: saved-chat list, conversation, AI menu, Stop |

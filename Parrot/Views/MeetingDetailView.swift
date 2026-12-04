@@ -90,6 +90,14 @@ struct MeetingDetailView: View {
                meeting.systemAudioPath.nilIfEmpty != nil {
                 audioPlayerBar
                 Divider()
+                // The call's screen recording, following the player bar.
+                if let video = meeting.screenVideoPath?.nilIfEmpty {
+                    ScreenVideoPanel(url: URL(fileURLWithPath: video), offset: meeting.screenVideoOffset ?? 0,
+                                     time: playbackTime, isPlaying: isPlaying, rate: playbackSpeed,
+                                     title: meeting.title, pauses: meeting.screenPauseRanges)
+                        .layoutPriority(1)
+                    Divider()
+                }
             }
 
             // Above the tabs on purpose: the app opens meetings on the Report
@@ -198,6 +206,14 @@ struct MeetingDetailView: View {
                     Button("Export Report as PDF") { MeetingActions.exportPDF(meeting) }
                         .disabled(!ReportPDF.hasReport(meeting))
                     Button("Export as SRT") { MeetingActions.exportSRT(meeting) }
+                    if ScreenVideoExport.hasVideo(meeting) {
+                        Button("Export Video with Audio") {
+                            runAction {
+                                _ = try await MeetingActions.exportVideo(meeting)
+                                return "Video saved to Downloads."
+                            }
+                        }
+                    }
                     if ExportFolder.resolve() != nil {
                         Button("Save to My Folder") {
                             runAction { _ = try ExportFolder.write(meeting); return "Saved to your folder." }
@@ -376,7 +392,7 @@ struct MeetingDetailView: View {
                             Text("What left this Mac")
                                 .font(Theme.Typography.sectionLabel)
                             ForEach(lines, id: \.self) { Text("• \($0)").font(Theme.Typography.secondary) }
-                            Text("Audio stays on your Mac unless a cloud transcription engine was used.")
+                            Text("Audio stays on your Mac unless a cloud transcription engine was used. Screen recordings never leave it.")
                                 .font(Theme.Typography.caption)
                                 .foregroundStyle(Theme.Colors.ink3)
                         }
