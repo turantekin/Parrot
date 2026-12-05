@@ -95,7 +95,8 @@ struct ContentView: View {
                         prompt: prompt,
                         onAccept: { recordingManager.callWatcher.acceptPrompt() },
                         onDismiss: { recordingManager.callWatcher.dismissPrompt() },
-                        onIgnoreApp: { recordingManager.callWatcher.ignorePromptApp() }
+                        onIgnoreApp: { recordingManager.callWatcher.ignorePromptApp() },
+                        onIgnoreSite: { recordingManager.callWatcher.ignorePromptSite() }
                     )
                     .transition(.move(edge: .top).combined(with: .opacity))
                 }

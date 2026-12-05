@@ -66,6 +66,8 @@ enum ProfileTest {
         testTranscriptMerge()
         testCallDetector()
         testCallDetectorApps()
+        testSiteMatcher()
+        testBrowserTabReader()
         testCalendarPick()
         testCalendarText()
         testCalendarProfileMatch()
@@ -3445,6 +3447,93 @@ enum ProfileTest {
         check("name: unknown process", D.displayName(for: D.unknownApp) == "Another app")
         check("auto-record defaults to ask", AutoRecordMode(rawValue: "nonsense") == nil
               && (UserDefaults.standard.string(forKey: "__none__").flatMap(AutoRecordMode.init) ?? .ask) == .ask)
+    }
+
+    /// "Websites to ignore" (#169): host matcher and the typed-entry normalizer.
+    @MainActor
+    static func testSiteMatcher() {
+        let S = SiteMatcher.self
+        let gpt: Set<String> = ["chatgpt.com"]
+        check("site: exact host", S.matches(url: "https://chatgpt.com/c/123", patterns: gpt))
+        check("site: subdomain", S.matches(url: "https://www.chatgpt.com/", patterns: gpt))
+        check("site: deep subdomain", S.matches(url: "https://a.b.chatgpt.com", patterns: gpt))
+        check("site: look-alike is not a match", !S.matches(url: "https://notchatgpt.com/", patterns: gpt))
+        check("site: suffix inside a label is not a match", !S.matches(url: "https://chatgpt.com.evil.io/", patterns: gpt))
+        check("site: case-insensitive", S.matches(url: "HTTPS://ChatGPT.COM/", patterns: gpt))
+        check("site: trailing dot", S.matches(url: "https://chatgpt.com./", patterns: gpt))
+        check("site: port dropped", S.matches(url: "https://chatgpt.com:8443/x", patterns: gpt))
+        check("site: user info dropped", S.matches(url: "https://me:pw@chatgpt.com/", patterns: gpt))
+        check("site: http too", S.matches(url: "http://chatgpt.com", patterns: gpt))
+        check("site: query, no path", S.matches(url: "https://chatgpt.com?x=1", patterns: gpt))
+        check("site: IP exact", S.matches(url: "http://192.168.1.10:3000/", patterns: ["192.168.1.10"]))
+        check("site: IP never by suffix", !S.matches(url: "http://10.192.168.1.10/", patterns: ["192.168.1.10"]))
+        check("site: punycode host matches", S.matches(url: "https://xn--bcher-kva.de/", patterns: ["xn--bcher-kva.de"]))
+        check("site: unicode host matches punycode entry", S.matches(host: "bücher.de", patterns: ["xn--bcher-kva.de"]))
+        check("site: chrome:// never matches", !S.matches(url: "chrome://newtab/", patterns: ["newtab"]))
+        check("site: about:blank never matches", !S.matches(url: "about:blank", patterns: gpt))
+        check("site: file: never matches", !S.matches(url: "file:///Users/me/chatgpt.com.html", patterns: gpt))
+        check("site: data: never matches", !S.matches(url: "data:text/html,chatgpt.com", patterns: gpt))
+        check("site: blob: never matches", !S.matches(url: "blob:https://chatgpt.com/1234", patterns: gpt))
+        check("site: empty URL never matches", !S.matches(url: "", patterns: gpt))
+        check("site: IPv6 never matches", !S.matches(url: "http://[::1]:8080/", patterns: ["::1"]))
+        check("site: empty list never matches", !S.matches(url: "https://chatgpt.com", patterns: []))
+        check("site: host of URL", S.host(ofURL: "https://Me@WWW.ChatGPT.com.:443/c?q#f") == "www.chatgpt.com")
+        check("site: no host for chrome://", S.host(ofURL: "chrome://settings") == nil)
+        let E = S.normalizedEntry
+        check("site entry: plain", E("chatgpt.com") == "chatgpt.com")
+        check("site entry: scheme and path stripped", E("https://chatgpt.com/c/123?x=1#y") == "chatgpt.com")
+        check("site entry: www. stripped", E("www.chatgpt.com") == "chatgpt.com")
+        check("site entry: pasted www URL", E("https://www.ChatGPT.com/") == "chatgpt.com")
+        check("site entry: case folded", E("ChatGPT.COM") == "chatgpt.com")
+        check("site entry: trailing dot", E("chatgpt.com.") == "chatgpt.com")
+        check("site entry: port dropped", E("chatgpt.com:443") == "chatgpt.com")
+        check("site entry: spaces trimmed", E("  chatgpt.com \n") == "chatgpt.com")
+        check("site entry: wildcard prefix", E("*.chatgpt.com") == "chatgpt.com")
+        check("site entry: subdomain kept", E("voice.chatgpt.com") == "voice.chatgpt.com")
+        check("site entry: IP kept", E("192.168.1.10") == "192.168.1.10")
+        check("site entry: unicode stored as punycode", E("bücher.de") == "xn--bcher-kva.de")
+        check("site entry: punycode kept", E("xn--bcher-kva.de") == "xn--bcher-kva.de")
+        check("site entry: bare TLD refused", E("com") == nil)
+        check("site entry: www.com refused", E("www.com") == nil)
+        check("site entry: no dot refused", E("localhost") == nil)
+        check("site entry: empty refused", E("") == nil)
+        check("site entry: spaces inside refused", E("chat gpt.com") == nil)
+        check("site entry: empty label refused", E("chatgpt..com") == nil)
+        check("site entry: IPv6 refused", E("[::1]") == nil)
+        check("site entry: underscore refused", E("chat_gpt.com") == nil)
+        check("site: punycode münchen", S.punycode("münchen") == "mnchen-3ya")
+        check("site: punycode all non-ASCII", S.punycode("ü") == "tda")
+        check("site: IPv4 yes", S.isIPv4("10.0.0.1"))
+        check("site: IPv4 256 no", !S.isIPv4("10.0.0.256"))
+        check("site: IPv4 three parts no", !S.isIPv4("10.0.1"))
+    }
+
+    /// "Websites to ignore" (#169): which browsers can be read, the script,
+    /// and how the Automation permission reads.
+    @MainActor
+    static func testBrowserTabReader() {
+        let B = BrowserTabReader.self
+        check("browser: Chrome readable", B.browser(for: "com.google.Chrome")?.tab == "active tab")
+        check("browser: Arc helper folded, any case",
+              B.browser(for: "company.thebrowser.browser")?.bundleID == "company.thebrowser.Browser")
+        check("browser: Safari uses current tab", B.browser(for: "com.apple.Safari")?.tab == "current tab")
+        check("browser: Firefox not readable", B.browser(for: "org.mozilla.firefox") == nil)
+        check("browser: Zoom not a browser", B.browser(for: "us.zoom.xos") == nil)
+        check("browser: Chrome helper folds to a readable browser",
+              B.browser(for: CallDetector.normalizedAppID("com.google.Chrome.helper")) != nil)
+        check("browser: script targets by id",
+              B.script(bundleID: "com.google.Chrome", tab: "active tab").contains("tell application id \"com.google.Chrome\""))
+        check("browser: script has a timeout",
+              B.script(bundleID: "com.apple.Safari", tab: "current tab").contains("with timeout of 2 seconds"))
+        check("browser: access granted", B.access(forStatus: 0) == .granted)
+        check("browser: access not asked", B.access(forStatus: -1744) == .notAsked)
+        check("browser: access denied", B.access(forStatus: -1743) == .denied)
+        check("browser: browser not running", B.access(forStatus: -600) == .notRunning)
+        check("browser: other errors fail open", B.access(forStatus: -50) == .denied)
+        check("browser: none running", B.combined([.notRunning, .notRunning]) == .notRunning)
+        check("browser: all granted", B.combined([.granted, .notRunning]) == .granted)
+        check("browser: one not asked", B.combined([.granted, .notAsked]) == .notAsked)
+        check("browser: denied wins", B.combined([.notAsked, .denied, .granted]) == .denied)
     }
 
     static func event(_ id: String, _ title: String, start: TimeInterval, minutes: Double,
