@@ -52,6 +52,8 @@
 	</array>
 	<key>CFBundleVersion</key>
 	<string>1</string>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>Parrot reads the address of your browser's front tab when a call starts, so it can skip websites you told it to ignore. Nothing leaves your Mac.</string>
 	<key>NSAudioCaptureUsageDescription</key>
 	<string>Parrot records your meeting's audio (what you hear) to transcribe it on-device. It never sees your screen.</string>
 	<key>NSCalendarsFullAccessUsageDescription</key>

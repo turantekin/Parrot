@@ -43,6 +43,9 @@ final class CallWatcher: NSObject, UNUserNotificationCenterDelegate {
         var appName: String
         /// The calendar event the call matched, if any.
         var eventTitle: String?
+        /// The site the browser's front tab was on when the call started
+        /// (normalized, "chatgpt.com"), for "Never for This Site" (#169).
+        var site: String? = nil
     }
 
     private(set) var prompt: Prompt?
@@ -63,19 +66,27 @@ final class CallWatcher: NSObject, UNUserNotificationCenterDelegate {
     /// The app auto mode started the current recording for, so its
     /// "Parrot is recording" notification can ignore that app (#158).
     @ObservationIgnored private var autoAppID: String?
+    /// The site auto mode started the current recording for (the browser's
+    /// front tab), so its notification can ignore that site (#169).
+    @ObservationIgnored private var autoSite: String?
 
     static let ignoredAppsKey = "callDetectIgnoredApps"
+    static let ignoredSitesKey = "callDetectIgnoredSites"
     static let pollInterval: TimeInterval = 2
 
     // Notification identifiers + actions.
     static let startCategory = "PARROT_CALL_START"
     static let stopCategory = "PARROT_CALL_END"
     static let autoCategory = "PARROT_AUTO_STARTED"
+    static let startSiteCategory = "PARROT_CALL_START_SITE"
+    static let autoSiteCategory = "PARROT_AUTO_STARTED_SITE"
     static let meetingCategory = "PARROT_MEETING_SOON"
     static let recordAction = "PARROT_RECORD"
     static let ignoreAppAction = "PARROT_IGNORE_APP"
     static let stopAction = "PARROT_STOP"
     static let stopIgnoreAction = "PARROT_STOP_IGNORE"
+    static let ignoreSiteAction = "PARROT_IGNORE_SITE"
+    static let stopIgnoreSiteAction = "PARROT_STOP_IGNORE_SITE"
     static let keepAction = "PARROT_KEEP"
     static let promptID = "parrot-call-prompt"
 
@@ -89,6 +100,13 @@ final class CallWatcher: NSObject, UNUserNotificationCenterDelegate {
                 UNNotificationAction(identifier: Self.recordAction, title: "Record", options: []),
                 UNNotificationAction(identifier: Self.ignoreAppAction, title: "Never for This App", options: []),
             ], intentIdentifiers: [], options: [.customDismissAction]),
+            // A browser call whose front tab was read (#169): the site can be
+            // ignored, not just the whole browser.
+            UNNotificationCategory(identifier: Self.startSiteCategory, actions: [
+                UNNotificationAction(identifier: Self.recordAction, title: "Record", options: []),
+                UNNotificationAction(identifier: Self.ignoreSiteAction, title: "Never for This Site", options: []),
+                UNNotificationAction(identifier: Self.ignoreAppAction, title: "Never for This App", options: []),
+            ], intentIdentifiers: [], options: [.customDismissAction]),
             UNNotificationCategory(identifier: Self.stopCategory, actions: [
                 UNNotificationAction(identifier: Self.stopAction, title: "Stop Recording", options: []),
                 UNNotificationAction(identifier: Self.keepAction, title: "Keep Recording", options: []),
@@ -97,6 +115,11 @@ final class CallWatcher: NSObject, UNUserNotificationCenterDelegate {
             // this app" when nothing asked first (#158).
             UNNotificationCategory(identifier: Self.autoCategory, actions: [
                 UNNotificationAction(identifier: Self.stopAction, title: "Stop Recording", options: []),
+                UNNotificationAction(identifier: Self.stopIgnoreAction, title: "Stop, Never for This App", options: []),
+            ], intentIdentifiers: [], options: []),
+            UNNotificationCategory(identifier: Self.autoSiteCategory, actions: [
+                UNNotificationAction(identifier: Self.stopAction, title: "Stop Recording", options: []),
+                UNNotificationAction(identifier: Self.stopIgnoreSiteAction, title: "Stop, Never for This Site", options: []),
                 UNNotificationAction(identifier: Self.stopIgnoreAction, title: "Stop, Never for This App", options: []),
             ], intentIdentifiers: [], options: []),
             UNNotificationCategory(identifier: Self.meetingCategory, actions: [
@@ -119,6 +142,12 @@ final class CallWatcher: NSObject, UNUserNotificationCenterDelegate {
     static var ignoredApps: Set<String> {
         get { Set(UserDefaults.standard.stringArray(forKey: ignoredAppsKey) ?? []) }
         set { UserDefaults.standard.set(newValue.sorted(), forKey: ignoredAppsKey) }
+    }
+
+    /// "Websites to ignore", stored normalized (SiteMatcher.normalizedEntry).
+    static var ignoredSites: Set<String> {
+        get { Set(UserDefaults.standard.stringArray(forKey: ignoredSitesKey) ?? []) }
+        set { UserDefaults.standard.set(newValue.sorted(), forKey: ignoredSitesKey) }
     }
 
     // MARK: Polling
@@ -169,28 +198,29 @@ final class CallWatcher: NSObject, UNUserNotificationCenterDelegate {
                 detector.rearm()
                 return
             }
-            let name = CallDetector.displayName(for: appID)
-            let eventTitle = manager.calendar.isConnected ? manager.calendar.currentEvent()?.title : nil
-            if mode == .auto {
-                autoStarted = true
-                autoStartInFlight = true
-                Task {
-                    let started = await manager.startDetectedCall(appID: appID)
-                    autoStartInFlight = false
-                    if started {
-                        autoAppID = appID
-                        post(id: Self.promptID, title: "Parrot is recording",
-                             body: "Your \(eventTitle.map { "“\($0)” " } ?? "")\(name) call is being recorded.",
-                             category: Self.autoCategory)
-                    } else {
-                        autoStarted = false
-                    }
+            guard BrowserTabReader.browser(for: appID) != nil else {
+                offer(appID: appID, site: nil, mode: mode, manager: manager)
+                return
+            }
+            // A browser call: read its front tab first (#169), for "Websites
+            // to ignore" and so the offer can say "Never for This Site".
+            Task {
+                let url = await BrowserTabReader.shared.frontTabURL(appID: appID)
+                let host = url.flatMap(SiteMatcher.host(ofURL:))
+                if let host, SiteMatcher.matches(host: host, patterns: Self.ignoredSites) {
+                    // No rearm: the detector stays quiet until the mic is let
+                    // go. The front tab isn't always the tab with the mic.
+                    NSLog("Parrot: \(CallDetector.displayName(for: appID)) call skipped, front tab is on ignored site \(host)")
+                    return
                 }
-            } else {
-                prompt = Prompt(kind: .start, appID: appID, appName: name, eventTitle: eventTitle)
-                post(id: Self.promptID, title: "\(name) call started",
-                     body: eventTitle.map { "Record “\($0)” with Parrot?" } ?? "Record it with Parrot?",
-                     category: Self.startCategory)
+                // The read took up to a few seconds: re-check what changed.
+                let mode = AutoRecordMode.current
+                guard mode != .off, !manager.isRecording, detector.activeSince != nil else { return }
+                guard manager.transcriptionEngine.isReady, !manager.isBusy else {
+                    detector.rearm()
+                    return
+                }
+                offer(appID: appID, site: host.flatMap(SiteMatcher.normalizedEntry), mode: mode, manager: manager)
             }
 
         case .callEnded:
@@ -207,6 +237,35 @@ final class CallWatcher: NSObject, UNUserNotificationCenterDelegate {
                 post(id: Self.promptID, title: "Call ended?",
                      body: "Parrot is still recording.", category: Self.stopCategory)
             }
+        }
+    }
+
+    /// The offer (Ask) or the start (Auto) for a call that counts. `site` is
+    /// the browser's front-tab site, when one was read.
+    private func offer(appID: String, site: String?, mode: AutoRecordMode, manager: RecordingManager) {
+        let name = CallDetector.displayName(for: appID)
+        let eventTitle = manager.calendar.isConnected ? manager.calendar.currentEvent()?.title : nil
+        if mode == .auto {
+            autoStarted = true
+            autoStartInFlight = true
+            Task {
+                let started = await manager.startDetectedCall(appID: appID)
+                autoStartInFlight = false
+                if started {
+                    autoAppID = appID
+                    autoSite = site
+                    post(id: Self.promptID, title: "Parrot is recording",
+                         body: "Your \(eventTitle.map { "“\($0)” " } ?? "")\(name) call is being recorded.",
+                         category: site == nil ? Self.autoCategory : Self.autoSiteCategory)
+                } else {
+                    autoStarted = false
+                }
+            }
+        } else {
+            prompt = Prompt(kind: .start, appID: appID, appName: name, eventTitle: eventTitle, site: site)
+            post(id: Self.promptID, title: "\(name) call started",
+                 body: eventTitle.map { "Record “\($0)” with Parrot?" } ?? "Record it with Parrot?",
+                 category: site == nil ? Self.startCategory : Self.startSiteCategory)
         }
     }
 
@@ -239,6 +298,13 @@ final class CallWatcher: NSObject, UNUserNotificationCenterDelegate {
             clearPrompt(); return
         }
         Self.ignoredApps.insert(prompt.appID)
+        clearPrompt()
+    }
+
+    /// "Never for This Site": stop offering while the browser's front tab is
+    /// on this site (Settings lists and removes ignored sites).
+    func ignorePromptSite() {
+        if let prompt, prompt.kind == .start, let site = prompt.site { Self.ignoredSites.insert(site) }
         clearPrompt()
     }
 
@@ -335,6 +401,8 @@ final class CallWatcher: NSObject, UNUserNotificationCenterDelegate {
             }
         case Self.ignoreAppAction:
             ignorePromptApp()
+        case Self.ignoreSiteAction:
+            ignorePromptSite()
         case Self.stopAction:
             if let manager = recordingManager, manager.isRecording {
                 clearPrompt()
@@ -346,6 +414,16 @@ final class CallWatcher: NSObject, UNUserNotificationCenterDelegate {
             // it was a real call after all.
             if let app = autoAppID, app != CallDetector.unknownApp { Self.ignoredApps.insert(app) }
             autoAppID = nil
+            autoSite = nil
+            if let manager = recordingManager, manager.isRecording {
+                clearPrompt()
+                autoStarted = false
+                Task { await manager.stopRecording() }
+            }
+        case Self.stopIgnoreSiteAction:
+            // Like Stop, Never for This App: stops, never deletes.
+            if let site = autoSite { Self.ignoredSites.insert(site) }
+            autoSite = nil
             if let manager = recordingManager, manager.isRecording {
                 clearPrompt()
                 autoStarted = false
@@ -355,7 +433,8 @@ final class CallWatcher: NSObject, UNUserNotificationCenterDelegate {
             // Swiping the notification away answers it: "not now" for a
             // start offer, "keep recording" for a stop offer. Only the
             // prompt's own notification category counts.
-            if category == Self.startCategory || category == Self.stopCategory { clearPrompt() }
+            if category == Self.startCategory || category == Self.startSiteCategory
+                || category == Self.stopCategory { clearPrompt() }
         case UNNotificationDefaultActionIdentifier:
             // Clicking the notification itself: bring Parrot forward, where
             // the banner holds the same question.

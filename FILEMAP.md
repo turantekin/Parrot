@@ -8,7 +8,7 @@ tree. Line counts are rough — they flag which files are worth reading whole.
 | File | L | Purpose |
 |---|---|---|
 | `Parrot/ParrotApp.swift` | 378 | `@main`; parses CLI harness flags before the SwiftUI `App` starts; app delegate (links, Dock, quit mid-call, login launch closes the window: menu bar only) |
-| `Parrot/ProfileTest.swift` | 5750 | `--profile-test`: headless logic harness, ~1850 checks |
+| `Parrot/ProfileTest.swift` | 5750 | `--profile-test`: headless logic harness, ~1920 checks |
 | `Parrot/ProfileTest+Parakeet.swift` | 190 | `--profile-test` checks for Parakeet: language router, per-side probe, recommendation, rewind, imports |
 | `Parrot/SnapshotTool.swift` | 1827 | Offscreen PNG renderers + transcribe/analyze/capture harnesses; `--language-test <audio> [model] [seconds]` runs the live language check on a saved track; `--echo-replay` scores a recorded call's Me lines with the echo gate; `--aec-replay <aec-mic> <aec-ref>` reruns the echo canceller on a `PARROT_AEC_DUMP=1` recording with shifted pairings and other filter tails; `--liveloop-test` takes `LIVELOOP_POLISH=<mic track>` (Polish on this Mac on a saved call) and `LIVELOOP_MIC` to feed both tracks (Deepgram: signed dist binary + `-transcriptionBackend deepgram`); `ANALYZE_REPORT=all --analyze-test ollama <model>` writes every built-in report on a model and checks the sections came back; `--store-upgrade-test <file>` upgrades an older store copy (read-only like MCP, then with the Profiles 2.0 migration); `--ask-chat-test, --ask-real` runs a real multi-turn Ask Parrot chat against Claude or Ollama; `--about-test <store> <id> [provider] [model]` merges a meeting's same-named speakers and writes its title + About on a scratch copy |
 | `Parrot/CopilotHarness.swift` | 360 | `--kb-add`, `--doc-answer-eval` (Jev precision/recall), `--copilot-replay` (question-to-card latency; `--real` sends passes to real Claude Haiku and prints each card's call time) |
@@ -68,7 +68,9 @@ tree. Line counts are rough — they flag which files are worth reading whole.
 | `Services/Receipts.swift` | 180 | Report receipts: parse `[mm:ss]` stamps, verify against the transcript, commitment/placeholder rules (the meeting's template flags its own commitment sections) |
 | `Services/GlobalHotKey.swift` | 100 | Carbon system-wide shortcut (⌃⌥M mark), registered only while recording |
 | `Services/CallDetector.swift` | 281 | Mic-in-use reading (Core Audio process list) + pure call start/end state machine, app names; ignores Siri, Parrot's own capture, dictation apps |
-| `Services/CallWatcher.swift` | 378 | Polls the detector; Ask/Auto modes; notification actions + delegate (also routes the update's Restart now); calendar reminders and the menu bar's next call; `NotificationAccess` |
+| `Services/CallWatcher.swift` | 440 | Polls the detector; Ask/Auto modes; browser calls read the front tab first and skip ignored websites; notification actions (incl. Never for This Site) + delegate (also routes the update's Restart now); calendar reminders and the menu bar's next call; `NotificationAccess` |
+| `Services/SiteMatcher.swift` | 160 | "Websites to ignore" (#169), pure: http(s) host of a URL, exact-or-subdomain match (IPs exact), typed-entry normalizer (scheme/path/port/www. stripped, needs a dot), own punycode |
+| `Services/BrowserTabReader.swift` | 180 | Front-tab URL of the browser holding the mic (AppleScript on a serial queue, 2 s AE + 3 s hard timeout); Automation permission check (never prompts) / Grant Access; Safari only when frontmost; fails open |
 | `Services/CalendarService.swift` | 347 | EventKit read-only: current event match, next call + its video link (menu bar), notes cleaning, invite context, title → profile |
 | `Services/LoginItem.swift` | 60 | "Open Parrot at login" via SMAppService.mainApp |
 | `Services/NudgeDetector.swift` | 349 | Pure rules for the nine live nudges (timing + Copilot passes) and the rate limiter; `Tuning` holds every threshold; `replay` runs a saved call through them |
@@ -146,7 +148,7 @@ tree. Line counts are rough — they flag which files are worth reading whole.
 | `Views/Theme.swift` | 160 | Single source of colors, fonts, metrics |
 | `Views/NudgePill.swift` | 156 | The floating nudge pill (non-activating panel, hidden from screen capture) and the Copilot panel's nudge banner |
 | `Views/ToneTimelineCard.swift` | 213 | Report card "How the call went": talk bars, mood line, numbered moments (first 5, then Show all) with Play that turns into Stop |
-| `Views/AutomationSettingsViews.swift` | 250 | Login item row, Call Detection + Calendar cards, detected-call banner |
+| `Views/AutomationSettingsViews.swift` | 340 | Login item row, Call Detection (apps + websites to ignore, browser Automation access) + Calendar cards, detected-call banner |
 | `Views/AskPageView.swift` | ~330 | Ask Parrot page: saved-chat list, conversation, AI menu, Stop |
 | `Views/AskAnswerView.swift` | ~130 | ParrotAvatar + AskAnswerView (answer lines, citation chips, sources) |
 | `Views/ConnectionsPrivacySettings.swift` | 255 | Settings → Connections (folder, email, webhook, switch + link to Claude & AI Apps) and → Privacy (lock, redaction, consent, clean-up) |

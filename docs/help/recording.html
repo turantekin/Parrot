@@ -57,6 +57,20 @@ mistaken for one, choose <strong>Never for This App</strong> on the notification
 was recorded). You can also add any app under <strong>Apps to ignore</strong>
 in Settings &rarr; Recording &rarr; Call Detection, and remove it there.</p>
 
+<p>Some websites use the mic without being a call, like ChatGPT's voice
+chats. Add them under <strong>Websites to ignore</strong> in the same place
+(type <code>chatgpt.com</code> and click <strong>Add Site</strong>; that covers
+its subdomains too), or choose <strong>Never for This Site</strong> on the
+notification (in automatic mode, <strong>Stop, Never for This Site</strong>).
+To know which site a call is on, Parrot reads the address of the browser's
+front tab when the call starts, so it needs your OK to control the browser:
+click <strong>Grant Access</strong> there and macOS asks once per browser. If
+you said no before, <strong>Open Privacy Settings</strong> takes you to
+Privacy &amp; Security &rarr; Automation. This works in Safari, Chrome, Edge,
+Brave and Arc, not Firefox. Parrot only checks the front tab, and only when
+the call starts: a Meet call in a background tab while ChatGPT is in front is
+skipped, and switching to ChatGPT during a call doesn't stop the recording.</p>
+
 <p>Detection only works while Parrot is running, so turn on
 <strong>Open Parrot at login</strong> in Settings &rarr; General.</p>
 
