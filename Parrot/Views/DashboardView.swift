@@ -139,25 +139,24 @@ struct DashboardView: View {
         page = .meeting
     }
 
+    /// Wraps instead of scrolling sideways: with no scroll bar, profiles past
+    /// the edge looked cut off and couldn't be picked with a mouse (#171).
     private var profilePicker: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                ForEach(allProfiles.sorted { $0.sortOrder < $1.sortOrder }) { profile in
-                    let isActive = profileStore.activeProfile?.id == profile.id
-                    Button { profileStore.setActive(profile) } label: {
-                        HStack(spacing: 5) {
-                            Image(systemName: profile.iconSystemName).font(.appCaption)
-                            Text(profile.name).font(Theme.Typography.secondary)
-                        }
-                        .padding(.horizontal, 12).padding(.vertical, 6)
-                        .background(isActive ? Theme.Colors.accent : Theme.Colors.chip,
-                                    in: Capsule())
-                        .foregroundStyle(isActive ? .white : Theme.Colors.ink)
+        FlowLayout(spacing: 8) {
+            ForEach(allProfiles.sorted { $0.sortOrder < $1.sortOrder }) { profile in
+                let isActive = profileStore.activeProfile?.id == profile.id
+                Button { profileStore.setActive(profile) } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: profile.iconSystemName).font(.appCaption)
+                        Text(profile.name).font(Theme.Typography.secondary)
                     }
-                    .buttonStyle(.plain)
+                    .padding(.horizontal, 12).padding(.vertical, 6)
+                    .background(isActive ? Theme.Colors.accent : Theme.Colors.chip,
+                                in: Capsule())
+                    .foregroundStyle(isActive ? .white : Theme.Colors.ink)
                 }
+                .buttonStyle(.plain)
             }
-            .padding(.horizontal, 2)
         }
         .frame(maxWidth: 460)
     }
