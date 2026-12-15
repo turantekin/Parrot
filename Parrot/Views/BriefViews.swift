@@ -21,6 +21,9 @@ enum BriefSummary {
 struct DocumentsInPlayRow: View {
     let names: [String]
     @Environment(\.openSettings) private var openSettings
+    @State private var showAll = false
+    /// A big library would push the live call's cards off the screen.
+    private static let shownAtFirst = 6
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -42,17 +45,27 @@ struct DocumentsInPlayRow: View {
                     .foregroundStyle(Theme.Colors.ink2)
                     .fixedSize(horizontal: false, vertical: true)
             } else {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
-                        ForEach(names, id: \.self) { name in
-                            Label(name, systemImage: "doc.text")
-                                .font(Theme.Typography.secondary)
-                                .lineLimit(1)
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 4)
-                                .background(Theme.Colors.chip,
-                                            in: RoundedRectangle(cornerRadius: Theme.Metrics.chipRadius))
-                        }
+                // Wraps, like the profile chips above it: a sideways scroll with
+                // no bar hid the later documents.
+                FlowLayout(spacing: 6) {
+                    ForEach(showAll ? names : Array(names.prefix(Self.shownAtFirst)), id: \.self) { name in
+                        Label(name, systemImage: "doc.text")
+                            .font(Theme.Typography.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(Theme.Colors.chip,
+                                        in: RoundedRectangle(cornerRadius: Theme.Metrics.chipRadius))
+                            .help(name)
+                    }
+                    if names.count > Self.shownAtFirst {
+                        Button(showAll ? "Show less" : "+\(names.count - Self.shownAtFirst) more") { showAll.toggle() }
+                            .buttonStyle(.plain)
+                            .font(Theme.Typography.secondary)
+                            .foregroundStyle(Theme.Colors.accent)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
                     }
                 }
             }
