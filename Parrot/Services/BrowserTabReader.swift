@@ -63,13 +63,13 @@ final class BrowserTabReader {
         }
     }
 
-    /// One state for several browsers: the worst one wins, browsers that
-    /// aren't running don't count.
+    /// Offer Grant Access until all running browsers have been asked.
+    /// Then direct any remaining denials to Privacy Settings.
     nonisolated static func combined(_ states: [Access]) -> Access {
         let running = states.filter { $0 != .notRunning }
         if running.isEmpty { return .notRunning }
-        if running.contains(.denied) { return .denied }
         if running.contains(.notAsked) { return .notAsked }
+        if running.contains(.denied) { return .denied }
         return .granted
     }
 

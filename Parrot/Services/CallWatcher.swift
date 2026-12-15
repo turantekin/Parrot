@@ -210,7 +210,6 @@ final class CallWatcher: NSObject, UNUserNotificationCenterDelegate {
                 if let host, SiteMatcher.matches(host: host, patterns: Self.ignoredSites) {
                     // No rearm: the detector stays quiet until the mic is let
                     // go. The front tab isn't always the tab with the mic.
-                    NSLog("Parrot: \(CallDetector.displayName(for: appID)) call skipped, front tab is on ignored site \(host)")
                     return
                 }
                 // The read took up to a few seconds: re-check what changed.

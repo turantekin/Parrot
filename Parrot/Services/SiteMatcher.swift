@@ -41,7 +41,9 @@ enum SiteMatcher {
     /// refused rather than ignoring every .com site.
     static func normalizedEntry(_ input: String) -> String? {
         var text = input.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let sep = text.range(of: "://") { text = String(text[sep.upperBound...]) }
+        if let scheme = text.range(of: "^[A-Za-z][A-Za-z0-9+.-]*://", options: .regularExpression) {
+            text.removeSubrange(scheme)
+        }
         guard let raw = hostPart(text) else { return nil }
         var host = raw
         for prefix in ["*.", ".", "www."] where host.hasPrefix(prefix) {

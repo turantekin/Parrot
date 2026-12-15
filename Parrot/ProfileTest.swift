@@ -3480,6 +3480,8 @@ enum ProfileTest {
         check("site: host of URL", S.host(ofURL: "https://Me@WWW.ChatGPT.com.:443/c?q#f") == "www.chatgpt.com")
         check("site: no host for chrome://", S.host(ofURL: "chrome://settings") == nil)
         let E = S.normalizedEntry
+        check("site entry: URL inside query", E("meet.example.com/?next=https://other.example.org") == "meet.example.com")
+        check("site entry: URL inside path", E("meet.example.com/https://other.example.org") == "meet.example.com")
         check("site entry: plain", E("chatgpt.com") == "chatgpt.com")
         check("site entry: scheme and path stripped", E("https://chatgpt.com/c/123?x=1#y") == "chatgpt.com")
         check("site entry: www. stripped", E("www.chatgpt.com") == "chatgpt.com")
@@ -3533,7 +3535,8 @@ enum ProfileTest {
         check("browser: none running", B.combined([.notRunning, .notRunning]) == .notRunning)
         check("browser: all granted", B.combined([.granted, .notRunning]) == .granted)
         check("browser: one not asked", B.combined([.granted, .notAsked]) == .notAsked)
-        check("browser: denied wins", B.combined([.notAsked, .denied, .granted]) == .denied)
+        check("browser: can still request another browser", B.combined([.notAsked, .denied, .granted]) == .notAsked)
+        check("browser: denied after all asked", B.combined([.denied, .granted]) == .denied)
     }
 
     static func event(_ id: String, _ title: String, start: TimeInterval, minutes: Double,
