@@ -139,6 +139,12 @@ targets:
             CFBundleTypeRole: Viewer
             LSHandlerRank: Owner
             LSItemContentTypes: [com.uygar.parrot.profile]
+          # Open With → Parrot for any audio file: imported as a new meeting.
+          # Alternate, so Parrot never becomes the default player.
+          - CFBundleTypeName: Audio recording
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [public.audio]
         # Auto-register bundled fonts (Parrot/Fonts/*.otf, flattened into
         # Resources by xcodegen) — the whole UI runs on Inter.
         ATSApplicationFontsPath: "."

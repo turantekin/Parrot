@@ -143,12 +143,14 @@ struct ParrotMain {
 final class ParrotAppDelegate: NSObject, NSApplicationDelegate {
     weak var recordingManager: RecordingManager?
     /// Set once the window is up; links that came before wait in `pendingLink`.
-    weak var appSession: AppSession? { didSet { deliverLink(); deliverProfiles() } }
+    weak var appSession: AppSession? { didSet { deliverLink(); deliverProfiles(); deliverAudio() } }
     /// Reopens the main window when a link arrives after it was closed.
     var openMainWindow: OpenWindowAction?
     private var pendingLink: AppSession.Jump?
     /// .parrotprofile files opened before the window was up.
     private var pendingProfiles: [PendingProfile] = []
+    /// Audio files opened before the window was up (sandbox copies).
+    private var pendingAudio: [URL] = []
 
     /// openparrot:// links (ParrotLink), e.g. a time Claude cited: the same
     /// jump as an Ask Parrot chip. Here, not SwiftUI's onOpenURL, which drops
@@ -158,6 +160,10 @@ final class ParrotAppDelegate: NSObject, NSApplicationDelegate {
         // read it during this call), review later.
         pendingProfiles += urls.filter { $0.pathExtension.lowercased() == "parrotprofile" }.compactMap { PendingProfile.read($0) }
         deliverProfiles()
+        // Audio opened with Parrot (Finder's Open With, `open -a Parrot`):
+        // copy it in now, while the sandbox lets us read it, import it later.
+        pendingAudio += urls.filter(\.isImportableAudio).compactMap(Self.stageOpenedAudio)
+        deliverAudio()
         guard let link = urls.lazy.compactMap(ParrotLink.parse).first else { return }
         pendingLink = AppSession.Jump(meetingID: link.id, time: link.time)
         deliverLink()
@@ -186,6 +192,41 @@ final class ParrotAppDelegate: NSObject, NSApplicationDelegate {
         NSApp.activate()
         session.profileReviews += pendingProfiles
         pendingProfiles = []
+    }
+
+    private func deliverAudio() {
+        guard let session = appSession, !pendingAudio.isEmpty else { return }
+        Self.showInDock()
+        if ParrotApp.mainWindow == nil {
+            openMainWindow?(id: ParrotApp.mainWindowID)
+        }
+        NSApp.activate()
+        session.openedAudio += pendingAudio
+        pendingAudio = []
+    }
+
+    /// Copies an opened audio file into a staging folder inside the container,
+    /// keeping its name (the meeting's title) and modification date (the
+    /// meeting's date). The import copies it again into app storage; the
+    /// staged copy is removed once the import has started.
+    nonisolated static func stageOpenedAudio(_ url: URL) -> URL? {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("OpenedAudio", isDirectory: true)
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let dest = dir.appendingPathComponent(url.lastPathComponent)
+        do {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            try FileManager.default.copyItem(at: url, to: dest)
+            if let date = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate {
+                try? FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: dest.path)
+            }
+            return dest
+        } catch {
+            NSLog("Parrot: could not stage opened audio — \(error.localizedDescription)")
+            return nil
+        }
     }
 
     /// Settings → General: leave the Dock while the window is closed (#118).
