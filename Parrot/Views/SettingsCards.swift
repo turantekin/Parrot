@@ -138,11 +138,18 @@ struct SettingsBlockRow<Content: View>: View {
 struct FlowLayout: Layout {
     var spacing: CGFloat = 6
 
+    /// Natural size, unless that's wider than the whole line: then the line's
+    /// width, so a long name shortens instead of running past the edge.
+    private static func size(of view: LayoutSubview, in width: CGFloat) -> CGSize {
+        let size = view.sizeThatFits(.unspecified)
+        return size.width > width ? view.sizeThatFits(ProposedViewSize(width: width, height: nil)) : size
+    }
+
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let width = proposal.width ?? .infinity
         var x: CGFloat = 0, y: CGFloat = 0, rowHeight: CGFloat = 0
         for view in subviews {
-            let size = view.sizeThatFits(.unspecified)
+            let size = Self.size(of: view, in: width)
             if x > 0, x + size.width > width {
                 x = 0; y += rowHeight + spacing; rowHeight = 0
             }
@@ -155,7 +162,7 @@ struct FlowLayout: Layout {
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         var x = bounds.minX, y = bounds.minY, rowHeight: CGFloat = 0
         for view in subviews {
-            let size = view.sizeThatFits(.unspecified)
+            let size = Self.size(of: view, in: bounds.width)
             if x > bounds.minX, x + size.width > bounds.maxX {
                 x = bounds.minX; y += rowHeight + spacing; rowHeight = 0
             }

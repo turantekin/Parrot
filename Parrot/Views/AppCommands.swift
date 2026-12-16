@@ -29,6 +29,11 @@ final class AppSession {
     var profileReviews: [PendingProfile] = []
     /// Feeds `profileReviews` with AI apps' suggestions.
     @ObservationIgnored let profileInbox = ProfileInboxWatcher()
+
+    /// Audio files opened from outside (Finder's Open With, `open -a Parrot`),
+    /// already copied into the sandbox, oldest first. ContentView imports them
+    /// one at a time, as soon as no recording or other import holds WhisperKit.
+    var openedAudio: [URL] = []
 }
 
 extension Notification.Name {

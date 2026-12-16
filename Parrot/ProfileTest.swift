@@ -2500,14 +2500,16 @@ enum ProfileTest {
               m("en", .deepgram, "tr", 0.99) == "tr")
         check("lang: same language → quiet", m("tr", .deepgram, "tr", 0.99) == nil)
         check("lang: unsure guess → quiet", m("en", .local, "tr", 0.3) == nil)
-        check("lang: Deepgram auto can't do Turkish → offer Turkish", m(nil, .deepgram, "tr", 0.99) == "tr")
+        check("lang: Deepgram auto covers Turkish now → quiet", m(nil, .deepgram, "tr", 0.99) == nil)
         check("lang: Deepgram auto covers Spanish → quiet", m(nil, .deepgram, "es", 0.99) == nil)
         check("lang: Whisper auto handles Turkish → quiet", m(nil, .local, "tr", 0.99) == nil)
         check("lang: never offer a language the picker lacks", m("en", .local, "sw", 0.99) == nil)
-        // #162: Tamil is pickable, so the check can offer it, and Deepgram's
-        // auto-detect can't do it, so a Tamil call there gets the offer too.
+        // #162: Tamil is pickable, so the check can offer it. Deepgram's
+        // 55-language auto-detect covers it, so no offer there.
         check("lang: Tamil call pinned to English → offer Tamil", m("en", .local, "ta", 0.95) == "ta")
-        check("lang: Deepgram auto can't do Tamil → offer Tamil", m(nil, .deepgram, "ta", 0.95) == "ta")
+        check("lang: Deepgram auto covers Tamil → quiet", m(nil, .deepgram, "ta", 0.95) == nil)
+        check("lang: Deepgram auto covers every picker language",
+              TranscriptionLanguage.options.allSatisfy { TranscriptionLanguage.deepgramMulti.contains($0.code) })
         check("lang: Tamil is in the picker", TranscriptionLanguage.name("ta") == "Tamil")
     }
 
@@ -4646,6 +4648,32 @@ enum ProfileTest {
               && URL(string: "openparrot://meeting/nope").flatMap(ParrotLink.parse) == nil
               && URL(string: "openparrot://settings/\(id.uuidString)").flatMap(ParrotLink.parse) == nil
               && URL(string: "openparrot://meeting/\(id.uuidString)?t=-5").flatMap(ParrotLink.parse).map { $0.time == nil } == true)
+
+        // Opened with Parrot: one application(_:open:) call can mix profiles, links and audio.
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("parrot-open-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        let opened = [tmp.appendingPathComponent("Sales.parrotprofile"), URL(string: ParrotLink.app(id, at: 12))!,
+                      tmp.appendingPathComponent("20261127181102.mp3"), tmp.appendingPathComponent("notes.txt"),
+                      tmp.appendingPathComponent("Standup.m4a")]
+        check("open: only audio is imported, profiles and links go their own way",
+              opened.filter(\.isImportableAudio).map(\.lastPathComponent) == ["20261127181102.mp3", "Standup.m4a"]
+              && opened.compactMap(ParrotLink.parse).count == 1
+              && opened.filter { $0.pathExtension == "parrotprofile" }.count == 1)
+        let recorded = Date(timeIntervalSince1970: 1_764_267_062)
+        try? FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
+        try? Data([0xFF, 0xF3, 0x48, 0xC4]).write(to: opened[2])
+        try? FileManager.default.setAttributes([.modificationDate: recorded], ofItemAtPath: opened[2].path)
+        let staged = ParrotAppDelegate.stageOpenedAudio(opened[2])
+        defer { staged.map { try? FileManager.default.removeItem(at: $0.deletingLastPathComponent()) } }
+        check("open: the staged copy keeps the name (title) and modification date (meeting date)",
+              staged?.lastPathComponent == "20261127181102.mp3"
+              && staged.flatMap { try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate } == recorded
+              && staged.flatMap { try? Data(contentsOf: $0) } == Data([0xFF, 0xF3, 0x48, 0xC4]))
+        check("open: a file that can't be read is skipped, not staged",
+              ParrotAppDelegate.stageOpenedAudio(tmp.appendingPathComponent("missing.mp3")) == nil)
+        check("import: two imports in the same second get their own file",
+              RecordingManager.importDestination(ext: "mp3") != RecordingManager.importDestination(ext: "mp3")
+              && RecordingManager.importDestination(ext: "mp3").pathExtension == "mp3")
         check("mcp: instructions ask for open-in-Parrot links", MCPServer.instructions.contains("https://openparrot.app/open#m="))
         check("ai apps: paste steps say Terminal, not a chat", AIApps.pasteSteps(.codex).first?.contains("Terminal app, not a chat") == true
               && AIApps.pasteSteps(.codex).last?.contains("ChatGPT") == true && AIApps.pasteSteps(.claudeCode).last?.contains("Claude Code") == true)

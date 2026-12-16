@@ -77,6 +77,11 @@ struct ContentView: View {
         .audioImportDrop(enabled: !recordingManager.isRecording) { url in
             startImport(url)
         }
+        // Audio opened with Parrot from outside: one import at a time, retried
+        // when the shared WhisperKit frees up (model loaded, recording or
+        // previous import done). Initial: a file may have launched Parrot.
+        .onChange(of: appSession.openedAudio, initial: true) { _, _ in importNextOpenedAudio() }
+        .onChange(of: recordingManager.canImport) { _, _ in importNextOpenedAudio() }
         .overlay(alignment: .top) {
             VStack(spacing: 8) {
                 AIAppsConnectedBanner()
@@ -233,6 +238,18 @@ struct ContentView: View {
         guard let meeting = recordingManager.importAudioFile(from: url, modelContext: modelContext) else { return }
         selectedMeeting = meeting
         page = .meeting
+    }
+
+    /// Starts the oldest opened file if WhisperKit is free; otherwise it stays
+    /// queued and one of the onChange triggers above tries again. A file that
+    /// can't be copied in is skipped, so it never blocks the ones behind it.
+    private func importNextOpenedAudio() {
+        while recordingManager.canImport, let url = appSession.openedAudio.first {
+            appSession.openedAudio.removeFirst()
+            startImport(url)  // once one starts, canImport is false
+            // Copied into app storage, or unusable: drop the staged copy.
+            try? FileManager.default.removeItem(at: url.deletingLastPathComponent())
+        }
     }
 
     /// Settings in the main pane — the old sheet was a cramped 520pt popup.
