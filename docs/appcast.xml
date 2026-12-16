@@ -3,16 +3,16 @@
     <channel>
         <title>Parrot</title>
         <item>
-            <title>0.29.13</title>
-            <pubDate>Tue, 17 Nov 2026 10:37:43 +0000</pubDate>
+            <title>0.30.0</title>
+            <pubDate>Wed, 16 Dec 2026 16:15:13 +0000</pubDate>
             <sparkle:fullReleaseNotesLink>https://openparrot.app/changelog</sparkle:fullReleaseNotesLink>
-            <sparkle:version>202611171035</sparkle:version>
-            <sparkle:shortVersionString>0.29.13</sparkle:shortVersionString>
+            <sparkle:version>202612161614</sparkle:version>
+            <sparkle:shortVersionString>0.30.0</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
             <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-            <description><![CDATA[<h3>Parrot learned which apps to ignore</h3><ul><li>Dictating into the Claude app no longer starts a recording.</li><li>In automatic mode, the recording notice can now stop and skip that app next time.</li><li>Add any app to Apps to ignore in Settings, under Recording.</li></ul><p><a href="https://openparrot.app/changelog#v0.29.13">Read the full story</a></p>
+            <description><![CDATA[<h3>Parrot can now record the call window too</h3><ul><li>Keep a video of the call, in step with the audio. Off until you turn it on in Settings.</li><li>Tell Parrot which websites aren't calls, like chatgpt.com, in Settings, under Recording.</li><li>Right-click an audio file in Finder and open it with Parrot to get a transcript.</li><li>Tamil joins the language list, and Deepgram's auto-detect now follows 55 languages.</li></ul><p><a href="https://openparrot.app/changelog#v0.30.0">Read the full story</a></p>
 ]]></description>
-            <enclosure url="https://github.com/turantekin/Parrot/releases/download/v0.29.13/Parrot-0.29.13.dmg" length="26671532" type="application/octet-stream" sparkle:edSignature="jtoaurM9Inilmemgpj9wBG78JVAmUnPLb/RZK6gvTbdwfTi8+FMrs0Lyaznmgt8YOl/fY+FQHl2HJyw0JCf7Bw=="/>
+            <enclosure url="https://github.com/turantekin/Parrot/releases/download/v0.30.0/Parrot-0.30.0.dmg" length="26897870" type="application/octet-stream" sparkle:edSignature="D9z8OuY/WUobN5DfnC5j4hL3N0f8AS8eJWKC8Bz7pAQN8mUj4y8q1P8dJvZFwBdGLVcWwEJrPcGeA0o+6O+bDA=="/>
         </item>
     </channel>
 </rss>

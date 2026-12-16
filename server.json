@@ -3,14 +3,14 @@
   "name": "io.github.turantekin/parrot",
   "title": "Parrot",
   "description": "Your recorded Mac meetings in Claude: search, promises with owners, follow-ups. Local, read-only.",
-  "version": "0.29.13",
+  "version": "0.30.0",
   "websiteUrl": "https://openparrot.app",
   "repository": { "url": "https://github.com/turantekin/Parrot", "source": "github" },
   "packages": [
     {
       "registryType": "mcpb",
-      "identifier": "https://github.com/turantekin/Parrot/releases/download/v0.29.13/Parrot.mcpb",
-      "fileSha256": "f99ac66755474f883c49db05f04c62a49d5d0dbb2ff9a90864e8eb9266a5df81",
+      "identifier": "https://github.com/turantekin/Parrot/releases/download/v0.30.0/Parrot.mcpb",
+      "fileSha256": "f2053a64264b88704c910629190609b5fc6bb1c8093291752f8dcafc9bddde9c",
       "transport": { "type": "stdio" }
     }
   ]
