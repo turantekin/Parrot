@@ -42,7 +42,7 @@ struct CopilotSetupStep: View {
     private var heroLine: String {
         switch model.path {
         case .private?: "Runs on this Mac with Ollama. Private and free."
-        case .balanced?: "Uses Claude. Only text is sent, audio never leaves this Mac."
+        case .balanced?: "Uses Claude. Only text is sent; audio and screen recordings never leave this Mac."
         case .cloud?: "Claude gives answers. Deepgram writes the words live."
         case .later?, nil: ""
         }

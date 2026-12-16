@@ -7,6 +7,15 @@ import SwiftData
 /// the moment the menu opens — that's standard menu behavior. Kept short:
 /// the call time and mute already show in the bar (MenuBarLabel).
 struct MenuBarView: View {
+    static func screenMenuTitle(_ state: ScreenState) -> String {
+        switch state {
+        case .off, .waitingForCamera: "Record Screen"
+        case .waitingForWindow: "Stop Looking for the Call Window"
+        case .recording: "Pause Screen Recording"
+        case .paused: "Resume Screen Recording"
+        }
+    }
+
     @Environment(RecordingManager.self) private var recordingManager
     @Environment(ProfileStore.self) private var profileStore
     @Environment(AppSession.self) private var appSession
@@ -47,6 +56,13 @@ struct MenuBarView: View {
             }
             .keyboardShortcut("m", modifiers: [.control, .option, .shift])
             .disabled(recordingManager.isStopping)
+
+            if UserDefaults.standard.bool(forKey: ScreenRecorder.enabledKey) {
+                Button(Self.screenMenuTitle(recordingManager.screenState)) {
+                    Task { await recordingManager.toggleScreenRecording() }
+                }
+                .disabled(recordingManager.isStopping || recordingManager.screenBusy)
+            }
 
             let assistant = recordingManager.callAnalysisEngine
             if assistant.isSetUp {

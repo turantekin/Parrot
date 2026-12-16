@@ -93,7 +93,9 @@ struct DashboardView: View {
                 .font(Theme.Typography.cardTitle)
                 .foregroundStyle(Theme.Colors.ink)
 
-            Text("Captures system audio + your mic, transcribed on-device.")
+            Text(UserDefaults.standard.bool(forKey: ScreenRecorder.enabledKey)
+                 ? "Captures system audio + your mic, transcribed on-device, and the screen."
+                 : "Captures system audio + your mic, transcribed on-device.")
                 .font(Theme.Typography.secondary)
                 .foregroundStyle(Theme.Colors.ink2)
 

@@ -105,6 +105,11 @@ struct LiveRecordingView: View {
             consentButton
                 .padding(.trailing, Theme.Metrics.controlGap)
 
+            if UserDefaults.standard.bool(forKey: ScreenRecorder.enabledKey) {
+                screenButton
+                    .padding(.trailing, Theme.Metrics.controlGap)
+            }
+
             muteButton
                 .padding(.trailing, Theme.Metrics.controlGap)
 
@@ -200,6 +205,42 @@ struct LiveRecordingView: View {
                     : "Turn the Assistant off. Recording and transcript keep going, and nothing more is spent.")
                 .padding(.trailing, Theme.Metrics.controlGap)
         }
+    }
+
+    // MARK: - Record screen
+
+    /// Shows whether the screen is being recorded, and starts, pauses or
+    /// resumes it. Pressing it overrides the camera rule for this call.
+    private var recordsWholeScreen: Bool {
+        UserDefaults.standard.string(forKey: ScreenRecorder.scopeKey) == ScreenRecorder.Scope.display.rawValue
+    }
+
+    private var screenButton: some View {
+        let state = recordingManager.screenState
+        let look: (title: String, icon: String, color: Color) = switch state {
+        case .off where recordingManager.screenError != nil: ("Screen not recorded", "exclamationmark.triangle", Theme.Colors.warn)
+        case .off, .waitingForCamera: ("Record screen", "rectangle.dashed.badge.record", Theme.Colors.ink2)
+        case .waitingForWindow: ("No call window", "rectangle.dashed", Theme.Colors.warn)
+        case .recording: ("Screen", "record.circle", Theme.Colors.stop)
+        case .paused: ("Screen paused", "pause.circle", Theme.Colors.warn)
+        }
+        let help: String = switch state {
+        case .off: "Record the screen from now on, in step with the audio."
+        case .waitingForCamera: "Starts by itself when your camera turns on. Click to start now."
+        case .waitingForWindow: "Nothing is being recorded. Parrot starts as soon as it finds the call window. Click to stop looking. To record everything, choose The whole screen in Settings → Recording."
+        case .recording: "Recording \(recordsWholeScreen ? "the whole screen" : "the call window"). Click to pause; nothing is captured while paused."
+        case .paused: "Paused: nothing is being captured. Click to resume."
+        }
+        return Button {
+            Task { await recordingManager.toggleScreenRecording() }
+        } label: {
+            Label(look.title, systemImage: look.icon)
+                .font(.appHeadline)
+                .foregroundStyle(look.color)
+        }
+        .buttonStyle(.plain)
+        .disabled(recordingManager.isStopping || recordingManager.screenBusy)
+        .help(recordingManager.screenError.map { "\(help)\n\nLast try failed: \($0)" } ?? help)
     }
 
     // MARK: - Mute me

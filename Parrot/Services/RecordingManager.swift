@@ -10,11 +10,24 @@ import IOKit.ps
 @Observable
 final class RecordingManager {
     let audioCaptureManager = AudioCaptureManager()
+    let screenRecorder = ScreenRecorder()
     let transcriptionEngine = TranscriptionEngine()
     let diarizationEngine = DiarizationEngine()
     /// Live-labels sweep (experimental, "liveSpeakerLabels" default): the
     /// repeating task and the previous run's label→embedding identities.
     private var liveSweepTask: Task<Void, Never>?
+    /// Follows the call for the screen recording: the camera, the call window.
+    @ObservationIgnored private var screenWatch: Task<Void, Never>?
+    /// Checks in a row that found the call app off the mic.
+    @ObservationIgnored private var screenMicGoneChecks = 0
+    /// The latest screen recording step; the next one waits for it.
+    @ObservationIgnored private var screenStep: Task<Void, Never>?
+    /// What the call screen's Record screen button shows.
+    private(set) var screenState: ScreenState = .off
+    /// Why the last start failed (no permission…), for the button's tooltip.
+    private(set) var screenError: String?
+    /// Busy starting, pausing or resuming: the button waits.
+    private(set) var screenBusy = false
     private var liveAnchors: [String: [Float]] = [:]
     /// Live voiceprint matches (label → remembered name), display-only —
     /// bubbles show "Gürkan?" while the stored label stays Speaker N until
@@ -217,6 +230,15 @@ final class RecordingManager {
             meeting.systemAudioPath = ""
             meeting.micAudioPath = nil
             try? modelContext?.save()
+        }
+
+        // A crash in the video's first seconds leaves a file nothing can play.
+        if let path = meeting.screenVideoPath?.nilIfEmpty,
+           (try? await AVURLAsset(url: URL(fileURLWithPath: path)).loadTracks(withMediaType: .video))?.isEmpty ?? true {
+            try? FileManager.default.removeItem(atPath: path)
+            meeting.screenVideoPath = nil
+            meeting.screenVideoOffset = nil
+            meeting.screenPauseRanges = nil
         }
 
         // Same chain a clean stop runs: diarization refines speakers and sets .done;
@@ -532,13 +554,188 @@ final class RecordingManager {
             }
         }
 
+        // The screen alongside the audio, when screen recording is on.
+        beginScreenRecording(for: meeting)
+
         try modelContext.save()
+    }
+
+    // MARK: - Screen recording
+
+    /// Follows the call from here on: starts the video when it's wanted (now,
+    /// or once a camera is on), and picks it up again when the call window
+    /// comes back. Runs beside the call, never in front of it: the audio and
+    /// the live transcript don't wait for the screen.
+    private func beginScreenRecording(for meeting: Meeting) {
+        screenWatch?.cancel()
+        screenWatch = nil
+        screenState = .off
+        screenError = nil
+        screenMicGoneChecks = 0
+        guard UserDefaults.standard.bool(forKey: ScreenRecorder.enabledKey) else { return }
+        let when = ScreenRecorder.When(rawValue: UserDefaults.standard.string(forKey: ScreenRecorder.whenKey) ?? "") ?? .camera
+        if when != .manual { screenState = when == .camera ? .waitingForCamera : .waitingForWindow }
+        if when == .camera { NSLog("Parrot: \(CameraActivity.cameraCount()) camera(s) seen, screen recording follows them") }
+        screenWatch = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self, self.canRecordScreen(of: meeting) else { return }
+                await self.followScreen(of: meeting)
+                try? await Task.sleep(for: .seconds(ScreenRecorder.pollSeconds))
+            }
+        }
+    }
+
+    private func canRecordScreen(of meeting: Meeting) -> Bool {
+        isRecording && !isStopping && currentMeeting?.id == meeting.id
+    }
+
+    private func followScreen(of meeting: Meeting) async {
+        switch screenState {
+        case .off, .paused: break
+        case .recording:
+            // The call can end in a browser tab while its window stays open:
+            // what that window shows next is none of this recording's business.
+            // A few checks in a row, as calls drop the mic on a device switch.
+            if let mic = MicActivity.snapshot(isRecording: true) {
+                let gone = screenRecorder.callLetGo(micApps: CallDetector.relevantApps(mic, ignored: CallWatcher.ignoredApps))
+                screenMicGoneChecks = gone ? screenMicGoneChecks + 1 : 0
+            }
+            if screenRecorder.windowClosed || screenMicGoneChecks >= 3 {
+                screenMicGoneChecks = 0
+                await screenInterrupted(byUser: false, meeting: meeting)
+            }
+        case .waitingForCamera:
+            if CameraActivity.anyCameraInUse() { await captureScreen(of: meeting) }
+        case .waitingForWindow:
+            await captureScreen(of: meeting)
+        }
+    }
+
+    /// One step at a time: starting, pausing, resuming and finishing each take
+    /// a moment, and two at once could leave a capture running after the call.
+    private func runScreenStep(_ work: @escaping @MainActor () async -> Void) -> Task<Void, Never> {
+        let previous = screenStep
+        let step = Task { @MainActor in
+            await previous?.value
+            await work()
+        }
+        screenStep = step
+        return step
+    }
+
+    /// Starts the video, or goes on with the one this call already has. No call
+    /// window yet: keeps looking. Anything else that fails (no permission)
+    /// leaves an audio-only recording, and the button says so.
+    private func captureScreen(of meeting: Meeting) async {
+        let asked = screenState
+        await runScreenStep { [weak self] in
+            // A click while this waited its turn wins.
+            guard let self, self.canRecordScreen(of: meeting), self.screenState == asked, asked != .recording else { return }
+            let scope = ScreenRecorder.Scope(rawValue: UserDefaults.standard.string(forKey: ScreenRecorder.scopeKey) ?? "") ?? .callApp
+            let callApps = CallDetector.relevantApps(MicActivity.snapshot(isRecording: true) ?? [], ignored: CallWatcher.ignoredApps)
+            do {
+                if self.screenRecorder.isRunning {
+                    try await self.screenRecorder.resume(callApps: callApps)
+                } else {
+                    let timestamp = ISO8601DateFormatter().string(from: .now).replacingOccurrences(of: ":", with: "-")
+                    self.screenRecorder.onFirstFrame = { [weak self] offset in
+                        Task { @MainActor in
+                            // Saved now, not at the end: a crash keeps the video in step.
+                            meeting.screenVideoOffset = offset
+                            try? self?.modelContext?.save()
+                        }
+                    }
+                    self.screenRecorder.onInterrupted = { [weak self] byUser in
+                        Task { @MainActor in await self?.screenInterrupted(byUser: byUser, meeting: meeting) }
+                    }
+                    try await self.screenRecorder.start(
+                        origin: self.audioCaptureManager.captureOrigin, callApps: callApps, scope: scope,
+                        in: AudioCaptureManager.storageDirectory(), timestamp: timestamp)
+                    meeting.screenVideoPath = self.screenRecorder.outputURL?.path
+                }
+                self.saveScreenPauses(to: meeting)
+                self.screenState = .recording
+                self.screenError = nil
+                NSLog("Parrot: recording \(self.screenRecorder.capturedDescription)")
+            } catch ScreenRecorderError.noCallWindow {
+                self.screenState = .waitingForWindow
+                self.screenError = nil
+            } catch {
+                self.screenState = self.screenRecorder.isRunning ? .paused : .off
+                self.screenError = error.localizedDescription
+                NSLog("Parrot: screen recording unavailable, audio only: \(error.localizedDescription)")
+            }
+        }.value
+    }
+
+    /// The call window closed or macOS stopped the capture: go back to waiting
+    /// for the window. Stopped by hand from macOS's own menu: stay stopped.
+    private func screenInterrupted(byUser: Bool, meeting: Meeting) async {
+        await runScreenStep { [weak self] in
+            guard let self, self.canRecordScreen(of: meeting), self.screenState == .recording else { return }
+            await self.screenRecorder.pause()
+            self.saveScreenPauses(to: meeting)
+            self.screenState = byUser ? .paused : .waitingForWindow
+        }.value
+    }
+
+    /// The Record screen button (live screen, menu bar): start now, pause, or
+    /// resume. Once pressed, the camera rule stops acting for this call.
+    func toggleScreenRecording() async {
+        guard !screenBusy, let meeting = currentMeeting, canRecordScreen(of: meeting) else { return }
+        screenBusy = true
+        defer { screenBusy = false }
+        switch screenState {
+        case .off, .waitingForCamera, .paused:
+            await captureScreen(of: meeting)
+        case .waitingForWindow:
+            // Looking for the call window: a click calls it off.
+            await runScreenStep { [weak self] in
+                guard let self, self.screenState == .waitingForWindow else { return }
+                self.screenState = self.screenRecorder.isRunning ? .paused : .off
+            }.value
+        case .recording:
+            await runScreenStep { [weak self] in
+                guard let self, self.screenState == .recording else { return }
+                await self.screenRecorder.pause()
+                self.saveScreenPauses(to: meeting)
+                self.screenState = .paused
+            }.value
+        }
+    }
+
+    private func saveScreenPauses(to meeting: Meeting) {
+        meeting.screenPauseRanges = screenRecorder.pauseRanges.isEmpty ? nil : screenRecorder.pauseRanges
+        try? modelContext?.save()
+    }
+
+    /// Finishes the video after the audio is safely closed. Waits a few seconds
+    /// at most: a stuck screen capture must not hold up the transcript, and
+    /// the step carries on and saves by itself.
+    private func finishScreenRecording(into meeting: Meeting?) async {
+        var done = false
+        _ = runScreenStep { [weak self] in
+            defer { done = true }
+            guard let self else { return }
+            self.screenState = .off
+            self.screenError = nil
+            guard let meeting, self.screenRecorder.isRunning else { return }
+            let url = await self.screenRecorder.stop()
+            meeting.screenVideoPath = url?.path
+            meeting.screenVideoOffset = url == nil ? nil : self.screenRecorder.startOffset
+            meeting.screenPauseRanges = url == nil || self.screenRecorder.pauseRanges.isEmpty ? nil : self.screenRecorder.pauseRanges
+            try? self.modelContext?.save()
+        }
+        let deadline = Date.now.addingTimeInterval(8)
+        while !done, Date.now < deadline { try? await Task.sleep(for: .milliseconds(50)) }
     }
 
     func stopRecording() async {
         guard isRecording, !isStopping else { return }
         isStopping = true
         defer { isStopping = false }
+        screenWatch?.cancel()
+        screenWatch = nil
 
         timer?.invalidate()
         timer = nil
@@ -556,6 +753,7 @@ final class RecordingManager {
         // diarization task can read them.
         callAnalysisEngine.stop()
         await audioCaptureManager.stopCapture()
+        await finishScreenRecording(into: currentMeeting)
 
         // Drain the transcription backlog so the call's final words land before
         // the transcript is assembled for the summary/coaching reports.
@@ -756,7 +954,8 @@ final class RecordingManager {
         // Retention deletes without the UI asking: let it drop the selection
         // first, or the detail view would read a deleted model and crash.
         NotificationCenter.default.post(name: .parrotMeetingWillDelete, object: meeting.id)
-        for path in [meeting.systemAudioPath.nilIfEmpty, meeting.micAudioPath?.nilIfEmpty].compactMap({ $0 }) {
+        for path in [meeting.systemAudioPath.nilIfEmpty, meeting.micAudioPath?.nilIfEmpty,
+                     meeting.screenVideoPath?.nilIfEmpty].compactMap({ $0 }) {
             try? FileManager.default.removeItem(atPath: path)
         }
         if currentMeeting?.id == meeting.id { currentMeeting = nil }
@@ -1531,4 +1730,15 @@ enum RecordingError: LocalizedError {
         case .speakersNotDetected: "Speaker detection didn't work this time. Try again."
         }
     }
+}
+
+/// The screen recording during a call.
+enum ScreenState: Equatable {
+    case off
+    /// "Only when my camera is on" and the camera isn't yet.
+    case waitingForCamera
+    /// Wanted, but there's no call window to record (yet, or any more).
+    case waitingForWindow
+    case recording
+    case paused
 }

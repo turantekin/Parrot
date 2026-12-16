@@ -24,6 +24,13 @@ final class Meeting {
     var duration: TimeInterval
     var systemAudioPath: String
     var micAudioPath: String?
+    /// The call's screen recording (video only, .mov), when screen recording is on.
+    var screenVideoPath: String?
+    /// Seconds into the audio where the video's first frame lands.
+    var screenVideoOffset: Double?
+    /// Paused stretches of the screen recording, as audio-time pairs
+    /// [start, end, start, end…]; the meeting page labels them "Screen paused".
+    var screenPauseRanges: [Double]?
     var status: MeetingStatus
     var errorMessage: String?
     /// AI-generated post-call report; set shortly after recording stops.
