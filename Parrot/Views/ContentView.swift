@@ -78,12 +78,10 @@ struct ContentView: View {
             startImport(url)
         }
         // Audio opened with Parrot from outside: one import at a time, retried
-        // whenever the shared WhisperKit frees up (model loaded, recording or
+        // when the shared WhisperKit frees up (model loaded, recording or
         // previous import done). Initial: a file may have launched Parrot.
         .onChange(of: appSession.openedAudio, initial: true) { _, _ in importNextOpenedAudio() }
-        .onChange(of: recordingManager.importProgress) { _, _ in importNextOpenedAudio() }
-        .onChange(of: recordingManager.isRecording) { _, _ in importNextOpenedAudio() }
-        .onChange(of: recordingManager.transcriptionEngine.isReady) { _, _ in importNextOpenedAudio() }
+        .onChange(of: recordingManager.canImport) { _, _ in importNextOpenedAudio() }
         .overlay(alignment: .top) {
             VStack(spacing: 8) {
                 AIAppsConnectedBanner()
@@ -235,25 +233,22 @@ struct ContentView: View {
         showBugReport = true
     }
 
-    @discardableResult
-    private func startImport(_ url: URL) -> Bool {
-        guard let meeting = recordingManager.importAudioFile(from: url, modelContext: modelContext) else { return false }
+    private func startImport(_ url: URL) {
+        guard let meeting = recordingManager.importAudioFile(from: url, modelContext: modelContext) else { return }
         selectedMeeting = meeting
         page = .meeting
-        return true
     }
 
     /// Starts the oldest opened file if WhisperKit is free; otherwise it stays
-    /// queued and one of the onChange triggers above tries again.
+    /// queued and one of the onChange triggers above tries again. A file that
+    /// can't be copied in is skipped, so it never blocks the ones behind it.
     private func importNextOpenedAudio() {
-        guard let url = appSession.openedAudio.first,
-              !recordingManager.isRecording,
-              recordingManager.importProgress == nil,
-              recordingManager.transcriptionEngine.isReady else { return }
-        guard startImport(url) else { return }
-        appSession.openedAudio.removeFirst()
-        // The import copied it into app storage; drop the staged copy.
-        try? FileManager.default.removeItem(at: url.deletingLastPathComponent())
+        while recordingManager.canImport, let url = appSession.openedAudio.first {
+            appSession.openedAudio.removeFirst()
+            startImport(url)  // once one starts, canImport is false
+            // Copied into app storage, or unusable: drop the staged copy.
+            try? FileManager.default.removeItem(at: url.deletingLastPathComponent())
+        }
     }
 
     /// Settings in the main pane — the old sheet was a cramped 520pt popup.

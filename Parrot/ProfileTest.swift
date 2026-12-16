@@ -4579,6 +4579,9 @@ enum ProfileTest {
               && staged.flatMap { try? Data(contentsOf: $0) } == Data([0xFF, 0xF3, 0x48, 0xC4]))
         check("open: a file that can't be read is skipped, not staged",
               ParrotAppDelegate.stageOpenedAudio(tmp.appendingPathComponent("missing.mp3")) == nil)
+        check("import: two imports in the same second get their own file",
+              RecordingManager.importDestination(ext: "mp3") != RecordingManager.importDestination(ext: "mp3")
+              && RecordingManager.importDestination(ext: "mp3").pathExtension == "mp3")
         check("mcp: instructions ask for open-in-Parrot links", MCPServer.instructions.contains("https://openparrot.app/open#m="))
         check("ai apps: paste steps say Terminal, not a chat", AIApps.pasteSteps(.codex).first?.contains("Terminal app, not a chat") == true
               && AIApps.pasteSteps(.codex).last?.contains("ChatGPT") == true && AIApps.pasteSteps(.claudeCode).last?.contains("Claude Code") == true)
