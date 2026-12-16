@@ -248,7 +248,7 @@ final class ScreenVideoWindow {
         view.allowsVideoFrameAnalysis = false
         view.player = player
         window.contentView = view
-        window.title = "Screen — \(title)"
+        window.title = "Screen: \(title)"
         let ratio = max(aspect, 0.2)
         let width = min(1280, (NSScreen.main?.visibleFrame.width ?? 1280) * 0.7)
         window.setContentSize(NSSize(width: width, height: width / ratio))
