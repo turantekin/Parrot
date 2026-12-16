@@ -149,13 +149,14 @@ Whisper auto-detects the language of the call, or you can pin one of 15 (English
 - **Knows your calendar** (opt-in, read-only, local): meetings take their event's name and guest list, guests become one-click speaker names, and an event title like "Interview: Jane" picks the matching profile. Only your own events count (not invites you haven't answered), and you can untick calendars you don't want read.
 - **Opens at login**, if you like, quietly in the menu bar with no window, so it's there for the first call of the day.
 - **Records system audio and your mic** as two tracks. On macOS 15+ it uses the audio-only System Audio permission (Core Audio taps); on macOS 14, ScreenCaptureKit. No virtual audio drivers.
+- **Records the screen too, if you want** (off by default). Just the call window, not your desktop: Meet in Chrome without your other tabs, Zoom or Teams without whatever sits on top. By default only video calls, from the moment your camera turns on, so a WhatsApp or phone call stays audio only; or every call, or only when you press **Record screen**, which also pauses and resumes it mid-call. It plays back in step with the audio (scrub, speed, click a transcript line), pops out into its own window, and **Export Video with Audio** makes one `.mp4` of the call to share. HEVC at 10 fps, about 0.3–0.7 GB an hour, never sent anywhere, cleaned up with the audio. **Settings > Recording > Screen Recording**.
 - **Echo cancellation** (SpeexDSP) so the other side doesn't leak into your mic on speakers. On playback your side is turned down while only they talk, so a call recorded on speakers doesn't sound doubled, and lines on your side that only echo theirs are left out of the transcript, even on calls where you do most of the talking. Echoed words caught inside one of your lines are cut out and yours stay, on-device or with Deepgram. The mic reconnects by itself when AirPods die or switch mid-call, and echo cancellation picks up again right away.
 - **Mute me.** Muting in Zoom or Teams doesn't reach Parrot, so it has its own: *Mute me* on the call screen, or ⌃⌥⇧M from any app, and your side records as silence until you unmute.
 - **Sentences, not fragments.** Lines land as whole sentences when the speaker pauses, with a live grey preview while they're still talking. Silence is never transcribed.
 - **Never loses a meeting.** If Parrot crashes or gets force-quit mid-call, the recording is recovered with its transcript and report on next launch. ⌘Q mid-call finishes the recording first.
 - **Forgot to hit stop?** After 15 minutes with nobody talking, Parrot asks *Still recording?* An idle room isn't turned into words, and if you want the tail gone anyway, right-click a line and choose *Delete Everything After This Line*. The audio is kept in full.
 - **Import recordings.** Drop an audio file (m4a, mp3, wav, aac, aiff, caf) on the window and it's transcribed, split by speaker and summarised like a live call.
-- **Export** a meeting as Markdown, TXT (notes, report, Assistant cards and transcript in one file) or SRT subtitles, and the report as a PDF to share. Notes saved to a folder (an Obsidian vault works well) stay up to date when you name speakers or write the report, and Parrot never overwrites a note you edited.
+- **Export** a meeting as Markdown, TXT (notes, report, Assistant cards and transcript in one file) or SRT subtitles, the report as a PDF to share, and the screen recording with the call's audio as one video. Notes saved to a folder (an Obsidian vault works well) stay up to date when you name speakers or write the report, and Parrot never overwrites a note you edited.
 - **Searchable history.** Search titles and transcripts, meetings grouped by day, with a talk-ratio strip on each.
 - **A parrot in your menu bar.** Start and stop from anywhere, see the call time (and whether you're muted) at a glance, switch profile, copy your last report, and with your calendar connected, join your next call and record it in one click. Prefer it there only? One setting hides the Dock icon while the window is closed. Home keeps a dashboard of your meetings, hours and words.
 - **Keeps itself up to date** with signed Sparkle updates that install when you quit, never during a recording. A notification says when one is ready (*Restart now* if you can't wait), and Home shows what's new once you're on it.
@@ -170,6 +171,8 @@ This is a microphone-and-system-audio app, so you shouldn't have to take my word
 | Feature | Sends | To | When |
 |---|---|---|---|
 | Recording, on-device transcription, speaker detection, voiceprints, document index | Nothing | No one | Always local |
+| Screen recording | Nothing (the video stays on disk until you export it yourself) | No one | Only if you turn it on |
+| Camera check for screen recording | Nothing (asks macOS whether a camera is in use; never opens one) | No one | Only with "only when my camera is on" |
 | Model downloads | A download request | Hugging Face (Whisper, Parakeet, voice-detection and speaker-detection models); Apple (language model for Arabic, Indic and some Cyrillic documents) | Once, first use |
 | Update check | The app's version | GitHub Pages (Sparkle feed) | Once a day; can switch off auto-install |
 | The Assistant on Claude or a custom server | Transcript text, matched document passages, profile instructions | Anthropic, or the server you picked | Only if you turn the Assistant on |
@@ -182,10 +185,10 @@ This is a microphone-and-system-audio app, so you shouldn't have to take my word
 | Follow-up email | The meeting's transcript | Your reports AI | Only when you draft one |
 | Write report | The meeting's transcript | Your reports AI (on your Mac for on-device-only meetings) | Only when you click it |
 | Webhook | Summary, next steps, notes (transcript if allowed) | The address you paste | Only if you set one; never for on-device-only meetings |
-| Claude and other AI apps (MCP) | What the app reads when you ask it, only the parts you share | That app's company (Anthropic for Claude, under your account) | Only if you turn it on; never on-device-only meetings, audio or keys |
+| Claude and other AI apps (MCP) | What the app reads when you ask it, only the parts you share | That app's company (Anthropic for Claude, under your account) | Only if you turn it on; never on-device-only meetings, audio, screen recordings or keys |
 | The Assistant on Ollama | Nothing | Your own Mac | Always local |
 
-- **On-device only, one switch** (or per profile, say for therapy or legal calls): Whisper and Ollama only, and the meeting stays out of every cloud path afterwards. Optional **redaction** hides emails, phone, card and bank numbers (and names, if you like) from cloud AI and restores them in the answer. A **consent** button records how people were told, and **automatic clean-up** deletes old audio or meetings. Each meeting shows exactly *what left this Mac*.
+- **On-device only, one switch** (or per profile, say for therapy or legal calls): Whisper and Ollama only, and the meeting stays out of every cloud path afterwards. Optional **redaction** hides emails, phone, card and bank numbers (and names, if you like) from cloud AI and restores them in the answer. A **consent** button records how people were told, and **automatic clean-up** deletes old audio (and screen recordings) or meetings. Each meeting shows exactly *what left this Mac*.
 - **No accounts, no telemetry, no analytics.** There's no Parrot server to phone home to.
 - **Keys live in your macOS Keychain**, never in files or logs.
 - **Signed and notarized.** Releases are Developer ID-signed and Apple-notarized; updates are EdDSA-signed.
@@ -200,8 +203,9 @@ Found something that contradicts any of this? That's a security issue, see [SECU
 
 1. **Download** the notarized `.dmg` from the **[Releases page](https://github.com/turantekin/Parrot/releases)** (or the button on [openparrot.app](https://openparrot.app)) and drag Parrot into Applications. Needs macOS 14 (Sonoma) or later on Apple Silicon.
 2. **Allow two permissions.** The welcome tour shows live status for each and deep-links to the right Settings pane:
-   - **System Audio Recording** for the other side of the call. On macOS 15+ this is the audio-only permission. On macOS 14 it's Screen Recording instead (that's how older macOS exposes system audio; Parrot only ever captures audio) and takes effect after you reopen Parrot.
+   - **System Audio Recording** for the other side of the call. On macOS 15+ this is the audio-only permission. On macOS 14 it's Screen Recording instead (that's how older macOS exposes system audio; for this Parrot only captures audio) and takes effect after you reopen Parrot.
    - **Microphone** for your side.
+   - **Screen Recording**, only if you turn on screen recording in Settings. It takes effect after you reopen Parrot.
 3. **Choose how the Assistant works.** The tour shows what it does, then asks:
    - **Private**: everything on your Mac. Parrot installs [Ollama](https://ollama.com) for you and downloads the model. Free.
    - **Balanced** (recommended): audio stays on your Mac, only text goes to Claude. Paste a key from [console.anthropic.com](https://console.anthropic.com) and press **Check key**.
@@ -251,6 +255,7 @@ Want the tour again? **Help > Show Welcome Tour**.
 | Instant document answers (optional) | TypeSafe AI `jev-latest` |
 | Knowledge base | Apple NaturalLanguage contextual embeddings + BM25, all on-device |
 | System audio | Core Audio process taps (macOS 15+) · ScreenCaptureKit (macOS 14) |
+| Screen (opt-in) | ScreenCaptureKit window capture → HEVC via AVAssetWriter (fragmented .mov) · CoreMediaIO camera-in-use check · AVAssetExportSession for the shared video |
 | Microphone | AVAudioEngine + vendored SpeexDSP echo canceller |
 | Storage | SwiftData; API keys in the Keychain |
 | Updates | [Sparkle](https://sparkle-project.org), EdDSA-signed appcast |

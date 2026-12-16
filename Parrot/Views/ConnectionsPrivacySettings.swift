@@ -173,7 +173,7 @@ struct PrivacySettingsPage: View {
 
             SettingsCard(title: "Automatic Clean-up",
                          blurb: "Delete old recordings on a schedule. Checked when Parrot opens and every hour.") {
-                SettingsLabeledRow(title: "Delete call audio",
+                SettingsLabeledRow(title: "Delete call audio and screen recordings",
                                    detail: "Transcript, report and notes stay.", first: true) {
                     Picker("", selection: $audioDays) {
                         ForEach(Retention.audioChoices, id: \.self) { Text(Retention.label(days: $0)).tag($0) }
@@ -181,7 +181,7 @@ struct PrivacySettingsPage: View {
                     .labelsHidden()
                     .frame(width: 170)
                 }
-                SettingsLabeledRow(title: "Delete whole meetings", detail: "Everything, audio included. Can't be undone.") {
+                SettingsLabeledRow(title: "Delete whole meetings", detail: "Everything, audio and screen recordings included. Can't be undone.") {
                     Picker("", selection: $meetingDays) {
                         ForEach(Retention.meetingChoices, id: \.self) { Text(Retention.label(days: $0)).tag($0) }
                     }
@@ -191,7 +191,7 @@ struct PrivacySettingsPage: View {
                 SettingsLabeledRow(title: "Clean up now", detail: cleanupResult) {
                     Button("Clean Up") {
                         let (audio, meetings) = recordingManager.applyRetention()
-                        cleanupResult = "Removed audio from \(audio) meeting\(audio == 1 ? "" : "s"), deleted \(meetings)."
+                        cleanupResult = "Removed recordings from \(audio) meeting\(audio == 1 ? "" : "s"), deleted \(meetings)."
                     }
                     .disabled(audioDays == 0 && meetingDays == 0)
                 }

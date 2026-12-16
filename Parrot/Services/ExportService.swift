@@ -238,6 +238,14 @@ enum ExportService {
     // MARK: - Save to File
 
     static func save(_ data: Data, filename: String, extension ext: String) throws -> URL {
+        let url = downloadsURL(filename: filename, extension: ext)
+        try data.write(to: url, options: .atomic)
+        return url
+    }
+
+    /// A free name in Downloads for an export (the video export writes there
+    /// itself, so the naming lives here once).
+    static func downloadsURL(filename: String, extension ext: String) -> URL {
         let downloadsDir = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first!
         // Filenames come from user-typed meeting titles — "/" and ":" break the
         // path, and identical titles must not silently overwrite prior exports.
@@ -250,7 +258,6 @@ enum ExportService {
             url = downloadsDir.appendingPathComponent("\(safe) (\(n)).\(ext)")
             n += 1
         }
-        try data.write(to: url, options: .atomic)
         return url
     }
 
