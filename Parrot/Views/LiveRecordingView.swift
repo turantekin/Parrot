@@ -211,17 +211,24 @@ struct LiveRecordingView: View {
 
     /// Shows whether the screen is being recorded, and starts, pauses or
     /// resumes it. Pressing it overrides the camera rule for this call.
+    private var recordsWholeScreen: Bool {
+        UserDefaults.standard.string(forKey: ScreenRecorder.scopeKey) == ScreenRecorder.Scope.display.rawValue
+    }
+
     private var screenButton: some View {
         let state = recordingManager.screenState
         let look: (title: String, icon: String, color: Color) = switch state {
+        case .off where recordingManager.screenError != nil: ("Screen not recorded", "exclamationmark.triangle", Theme.Colors.warn)
         case .off, .waitingForCamera: ("Record screen", "rectangle.dashed.badge.record", Theme.Colors.ink2)
+        case .waitingForWindow: ("No call window", "rectangle.dashed", Theme.Colors.warn)
         case .recording: ("Screen", "record.circle", Theme.Colors.stop)
         case .paused: ("Screen paused", "pause.circle", Theme.Colors.warn)
         }
         let help: String = switch state {
-        case .off: "Record the call window from now on, in step with the audio."
+        case .off: "Record the screen from now on, in step with the audio."
         case .waitingForCamera: "Starts by itself when your camera turns on. Click to start now."
-        case .recording: "Recording the call window. Click to pause; nothing is captured while paused."
+        case .waitingForWindow: "Nothing is being recorded. Parrot starts as soon as it finds the call window. Click to stop looking. To record everything, choose The whole screen in Settings → Recording."
+        case .recording: "Recording \(recordsWholeScreen ? "the whole screen" : "the call window"). Click to pause; nothing is captured while paused."
         case .paused: "Paused: nothing is being captured. Click to resume."
         }
         return Button {

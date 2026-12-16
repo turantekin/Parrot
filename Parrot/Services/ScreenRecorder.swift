@@ -9,8 +9,11 @@ import os
 /// Video only (the audio is already on disk as the "Them" and "Me" .caf files),
 /// HEVC at a few frames a second, written as a fragmented .mov so a crash
 /// mid-call still leaves a playable file. By default it records only the call
-/// app's windows (Zoom, Teams, the browser running Meet), so other windows and
+/// window (Zoom, Teams, the browser running Meet), so other windows and
 /// notifications stay out; Parrot's own windows are never in it.
+///
+/// Not thread-safe on purpose: RecordingManager runs start, pause, resume and
+/// stop one at a time (`runScreenStep`).
 ///
 /// Timing: ScreenCaptureKit stamps frames on the host clock, the same clock as
 /// `systemUptime`, which is what the audio files start from
@@ -21,7 +24,7 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
     static let enabledKey = "screenRecordingEnabled"
     static let scopeKey = "screenRecordingScope"
     static let whenKey = "screenRecordingWhen"
-    static let cameraPollSeconds: Double = 3
+    static let pollSeconds: Double = 3
 
     enum When: String, CaseIterable {
         /// Default: only once a camera is on (a video call), so audio-only
@@ -33,8 +36,8 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
     }
 
     enum Scope: String, CaseIterable {
-        /// Only the windows of the app holding the mic; the whole screen when
-        /// no call app is found (an in-person meeting, a manual start).
+        /// Only the window of the app holding the mic. No such window, no
+        /// video: never more than what was asked for.
         case callApp
         case display
     }
@@ -49,8 +52,14 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
     private(set) var outputURL: URL?
     /// Seconds from the audio's start to the first video frame.
     private(set) var startOffset: TimeInterval = 0
-    /// What was captured, for the log and the meeting page.
+    /// What is captured, for the log. Never the window's title: it can name
+    /// the meeting, and the system log isn't ours.
     private(set) var capturedDescription = ""
+    /// The first frame landed this many seconds into the audio (off the main thread).
+    var onFirstFrame: ((TimeInterval) -> Void)?
+    /// macOS ended the capture; true when the user did it from macOS's own
+    /// menu (off the main thread).
+    var onInterrupted: ((Bool) -> Void)?
 
     private var stream: SCStream?
     /// A file is open, from start() until stop() begins.
@@ -59,6 +68,8 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
     private var callApps: [String] = []
     private var scope: Scope = .callApp
     private var pixelSize: (width: Int, height: Int) = (2, 2)
+    /// The call window being captured; nil for the whole screen.
+    private var windowID: CGWindowID?
     private var writer: AVAssetWriter?
     private var input: AVAssetWriterInput?
     private var origin: TimeInterval = 0
@@ -123,7 +134,7 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
             self.input = input
         }
         do {
-            try await openStream(source.filter, size: size)
+            try await openStream(source, size: size)
         } catch {
             queue.sync { writer.cancelWriting(); self.writer = nil; self.input = nil }
             try? FileManager.default.removeItem(at: url)
@@ -154,13 +165,27 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 
     /// Picks the call window again (it may have moved or changed) and goes on
     /// writing at the same size.
-    func resume() async throws {
+    func resume(callApps: [String]) async throws {
         guard hasFile, stream == nil else { return }
+        self.callApps = callApps   // who holds the mic now: nobody, no window
         let source = try await pickSource()
         capturedDescription = source.description
-        try await openStream(source.filter, size: pixelSize)
+        try await openStream(source, size: pixelSize)
         pauseRanges.append(audioNow())
         Self.log.log("screen recording resumed: \(self.capturedDescription, privacy: .public)")
+    }
+
+    /// The captured call window is gone. ScreenCaptureKit doesn't always say
+    /// so: the frames just stop.
+    var windowClosed: Bool {
+        guard stream != nil, let windowID else { return false }
+        let info = CGWindowListCopyWindowInfo([.optionIncludingWindow], windowID) as? [[String: Any]]
+        return info?.isEmpty ?? true
+    }
+
+    /// Capturing one app's window, and that app isn't using the mic any more.
+    func callLetGo(micApps: [String]) -> Bool {
+        stream != nil && windowID != nil && !callApps.contains { micApps.contains($0) }
     }
 
     private func audioNow() -> Double { max(0, ProcessInfo.processInfo.systemUptime - origin) }
@@ -171,16 +196,19 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
         let filter: SCContentFilter
         let size: CGSize
         let display: SCDisplay
+        let windowID: CGWindowID?
         let description: String
     }
 
-    /// Best: the call window alone, cropped to its size, even when other
-    /// windows cover it. Then the call app's windows on the full screen, then
-    /// the whole screen. Parrot's own windows are never in it.
+    /// The call window alone, cropped to its size, even when other windows
+    /// cover it; or, only when that was chosen, the whole screen without
+    /// Parrot's own windows.
     private func pickSource() async throws -> Source {
+        // Cheap way out while waiting for a call (asked every few seconds).
+        if scope == .callApp, callApps.isEmpty { throw ScreenRecorderError.noCallWindow }
         let content: SCShareableContent
         do {
-            content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+            content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
         } catch {
             throw ScreenRecorderError.permissionDenied
         }
@@ -194,28 +222,26 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 
         let pids = Set(callAppsFound.map(\.processID))
         let candidates = content.windows.filter {
-            $0.isOnScreen && $0.windowLayer == 0
+            $0.windowLayer == 0
                 && $0.frame.width >= Self.minWindowSide && $0.frame.height >= Self.minWindowSide
                 && ($0.owningApplication.map { pids.contains($0.processID) } ?? false)
         }
-        if let index = Self.bestWindow(candidates.map { (title: $0.title ?? "", area: $0.frame.width * $0.frame.height) }) {
+        if let index = Self.bestWindow(candidates.map {
+            Candidate(title: $0.title ?? "", area: $0.frame.width * $0.frame.height, visible: $0.isOnScreen)
+        }) {
             let window = candidates[index]
             return Source(filter: SCContentFilter(desktopIndependentWindow: window), size: window.frame.size,
-                          display: display,
-                          description: "window \"\(window.title ?? "")\" of \(window.owningApplication?.applicationName ?? "?")")
+                          display: display, windowID: window.windowID,
+                          description: "the call window of \(window.owningApplication?.applicationName ?? "?")")
         }
+        guard scope == .display else { throw ScreenRecorderError.noCallWindow }
         let displaySize = CGSize(width: display.width, height: display.height)
-        if !callAppsFound.isEmpty {
-            return Source(filter: SCContentFilter(display: display, including: callAppsFound, exceptingWindows: []),
-                          size: displaySize, display: display,
-                          description: callAppsFound.map(\.applicationName).joined(separator: ", "))
-        }
         let own = content.applications.filter { $0.bundleIdentifier == Bundle.main.bundleIdentifier }
         return Source(filter: SCContentFilter(display: display, excludingApplications: own, exceptingWindows: []),
-                      size: displaySize, display: display, description: "whole screen")
+                      size: displaySize, display: display, windowID: nil, description: "the whole screen")
     }
 
-    private func openStream(_ filter: SCContentFilter, size: (width: Int, height: Int)) async throws {
+    private func openStream(_ source: Source, size: (width: Int, height: Int)) async throws {
         let config = SCStreamConfiguration()
         config.width = size.width
         config.height = size.height
@@ -224,10 +250,14 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
         config.showsCursor = true
         config.queueDepth = 6
         config.capturesAudio = false
-        let stream = SCStream(filter: filter, configuration: config, delegate: self)
+        // A window that changed size (or a new one after a resume) fills the
+        // frame the file was opened with.
+        config.scalesToFit = true
+        let stream = SCStream(filter: source.filter, configuration: config, delegate: self)
         try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: queue)
         try await stream.startCapture()
         self.stream = stream
+        windowID = source.windowID
     }
 
     // MARK: - Stop
@@ -286,6 +316,7 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
             writer.startSession(atSourceTime: pts)
             sessionStarted = true
             startOffset = max(0, pts.seconds - origin)
+            onFirstFrame?(startOffset)
         }
         if input.isReadyForMoreMediaData {
             input.append(sampleBuffer)
@@ -298,6 +329,8 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 
     func stream(_ stream: SCStream, didStopWithError error: Error) {
         Self.log.error("screen stream stopped: \(error.localizedDescription, privacy: .public)")
+        guard stream === self.stream else { return }
+        onInterrupted?((error as? SCStreamError)?.code == .userStopped)
     }
 
     // MARK: - Pure helpers (checked by --profile-test)
@@ -320,22 +353,32 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
     static let minWindowSide: CGFloat = 240
 
     /// Words in a call window's title ("Meet - abc-defg-hij", "Zoom Meeting").
-    static let callTitleWords = ["meet", "zoom", "teams", "webex", "facetime", "huddle", "whereby", "jitsi", "call", "meeting"]
+    static let callTitleWords = ["meet", "zoom", "teams", "webex", "facetime", "huddle", "whereby", "jitsi"]
+    /// Weaker: "Meeting notes" in another browser window must not beat Meet's.
+    static let looseTitleWords = ["call", "meeting"]
 
-    /// Which window is the call: a title with a call word wins (so Meet's
-    /// window beats your other Chrome windows), then the biggest.
-    static func bestWindow(_ windows: [(title: String, area: CGFloat)]) -> Int? {
-        func titled(_ title: String) -> Bool {
-            let t = title.lowercased()
-            return callTitleWords.contains { word in
-                t.range(of: "\\b\(word)\\b", options: .regularExpression) != nil
+    struct Candidate {
+        var title: String
+        var area: CGFloat
+        /// On another desktop or minimized: can't be picked, but it counts.
+        var visible = true
+    }
+
+    /// Which window is the call: a call word in the title wins, then the
+    /// biggest. With no such title, the app's only window; with several, none
+    /// (nil). Guessing there would film your inbox in the other browser window.
+    static func bestWindow(_ windows: [Candidate]) -> Int? {
+        func score(_ title: String) -> Int {
+            func has(_ words: [String]) -> Bool {
+                words.contains { title.range(of: "\\b\($0)\\b", options: [.regularExpression, .caseInsensitive]) != nil }
             }
+            return has(callTitleWords) ? 2 : has(looseTitleWords) ? 1 : 0
         }
-        return windows.indices.max { a, b in
-            let ta = titled(windows[a].title), tb = titled(windows[b].title)
-            if ta != tb { return !ta }
-            return windows[a].area < windows[b].area
-        }
+        // Hidden helper windows have no title; real ones elsewhere do.
+        let real = windows.indices.filter { windows[$0].visible || !windows[$0].title.isEmpty }
+        guard let top = real.map({ score(windows[$0].title) }).max(), top > 0 || real.count == 1 else { return nil }
+        return real.filter { windows[$0].visible && score(windows[$0].title) == top }
+            .max { windows[$0].area < windows[$1].area }
     }
 
     /// Whether a mic-holding process belongs to an app: the same id, or a
@@ -401,7 +444,7 @@ final class ScreenRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 }
 
 enum ScreenRecorderError: LocalizedError {
-    case permissionDenied, noDisplay, writerFailed(String)
+    case permissionDenied, noDisplay, noCallWindow, writerFailed(String)
 
     var errorDescription: String? {
         switch self {
@@ -409,6 +452,8 @@ enum ScreenRecorderError: LocalizedError {
             "Screen Recording permission is needed to record the screen. Allow Parrot in System Settings > Privacy & Security > Screen & System Audio Recording, then reopen it."
         case .noDisplay:
             "No display to record."
+        case .noCallWindow:
+            "No call window found, so nothing is recorded. To record everything, choose The whole screen in Settings → Recording."
         case .writerFailed(let why):
             "Couldn't write the screen recording: \(why)"
         }

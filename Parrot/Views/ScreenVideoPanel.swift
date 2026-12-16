@@ -28,6 +28,13 @@ struct ScreenVideoPanel: View {
     /// Never squeezed below this by the tabs (a small window gave it ~130 pt).
     static let minHeight: CGFloat = 240
 
+    /// Why the picture stands still at this point of the call.
+    private var note: String? {
+        // Only for a video that started mid-call (camera on later).
+        if offset >= 1, time < offset { return "Screen recording starts at \(Duration.seconds(offset).formatted(.time(pattern: .minuteSecond)))" }
+        return ScreenRecorder.isPaused(at: time, ranges: pauses) ? "Screen paused" : nil
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
@@ -59,13 +66,8 @@ struct ScreenVideoPanel: View {
                     .background(Theme.Colors.chip)
                     .clipShape(RoundedRectangle(cornerRadius: Theme.Metrics.radius))
                     .overlay(alignment: .center) {
-                        // Only for a video that started mid-call (camera on later).
-                        if offset >= 1, time < offset {
-                            Text("Screen recording starts at \(Int(offset)) s")
-                                .font(.appCaption)
-                                .foregroundStyle(Theme.Colors.ink3)
-                        } else if ScreenRecorder.isPaused(at: time, ranges: pauses) {
-                            Text("Screen paused")
+                        if let note {
+                            Text(note)
                                 .font(.appCaption)
                                 .padding(.horizontal, 8)
                                 .padding(.vertical, 4)

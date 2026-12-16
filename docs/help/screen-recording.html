@@ -45,8 +45,15 @@ record audio only, exactly as before.</p>
   itself, cropped to that window. A window with "Meet", "Zoom", "Teams" or a
   similar word in its title wins, so Google Meet in Chrome is recorded
   without your other Chrome tabs and windows. Other windows on top of it
-  stay out of the video. If no call window is found, it records that app's
-  windows, and if no app is using the mic, the whole screen.</li>
+  stay out of the video. If Parrot can't tell which window is the call, or
+  there isn't one, it records nothing and the button says <strong>No call
+  window</strong>; it starts by itself as soon as it finds the call. In a
+  browser, the video shows whatever that window shows, so keep the call in
+  its own window if you switch tabs. When the call lets go of the mic, the
+  video pauses a few seconds later.</li>
+  <li><strong>Keep a browser call at least partly visible.</strong> Browsers
+  stop drawing a window that's completely covered by others, so the video
+  stands still until you can see it again. The sound is never affected.</li>
   <li><strong>The whole screen.</strong> Everything except Parrot's own
   windows.</li>
 </ul>
@@ -61,6 +68,11 @@ icon. It always shows where things stand:</p>
   <li><strong>Screen</strong> in red: recording. Click to pause.</li>
   <li><strong>Screen paused</strong>: nothing is being captured. Click to
   resume.</li>
+  <li><strong>No call window</strong>: Parrot is looking for the call window,
+  for example because it was closed. The video goes on when it's back. Click
+  to stop looking.</li>
+  <li><strong>Screen not recorded</strong>: something is in the way, usually
+  the permission. Hold the pointer over it to see what.</li>
 </ul>
 <p>Once you press it, the camera rule stops acting for the rest of that
 call: you're in charge. Pausing really stops the capture, so use it before

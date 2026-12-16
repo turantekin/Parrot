@@ -10,6 +10,7 @@ struct MenuBarView: View {
     static func screenMenuTitle(_ state: ScreenState) -> String {
         switch state {
         case .off, .waitingForCamera: "Record Screen"
+        case .waitingForWindow: "Stop Looking for the Call Window"
         case .recording: "Pause Screen Recording"
         case .paused: "Resume Screen Recording"
         }
