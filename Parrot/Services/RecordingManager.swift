@@ -299,6 +299,10 @@ final class RecordingManager {
     /// Starting, stopping or importing: not the moment to offer a recording.
     var isBusy: Bool { isStarting || isStopping || importProgress != nil }
 
+    /// WhisperKit is loaded and free. One owner at a time: no import while
+    /// recording or while another import runs.
+    var canImport: Bool { !isRecording && !isBusy && transcriptionEngine.isReady }
+
     /// Starts recording a call noticed in another app (or from a calendar
     /// reminder). Same permission preflight as every Record button; the
     /// matched calendar event may pick the profile. Returns whether a
@@ -627,6 +631,13 @@ final class RecordingManager {
 
     // MARK: - File Import
 
+    /// Unique per call: named by the second, two quick imports clashed and the
+    /// second copy failed.
+    nonisolated static func importDestination(ext: String) -> URL {
+        AudioCaptureManager.storageDirectory()
+            .appendingPathComponent("import_\(UUID().uuidString).\(ext)")
+    }
+
     /// Import an existing audio file as a new meeting: copy it into app storage,
     /// transcribe the whole file on-device, then run the same diarization + report
     /// chain a live recording gets. Returns the created meeting (already inserted,
@@ -634,9 +645,7 @@ final class RecordingManager {
     @discardableResult
     func importAudioFile(from pickedURL: URL, modelContext: ModelContext) -> Meeting? {
         self.modelContext = modelContext
-        // One owner of WhisperKit at a time: refuse while recording or importing.
-        guard !isRecording, !isStarting, !isStopping, importProgress == nil,
-              transcriptionEngine.isReady else { return nil }
+        guard canImport else { return nil }
 
         // A user-picked file lives outside the sandbox — open the scope to copy it.
         let scoped = pickedURL.startAccessingSecurityScopedResource()
@@ -645,8 +654,7 @@ final class RecordingManager {
         let name = pickedURL.deletingPathExtension().lastPathComponent
         let ext = pickedURL.pathExtension.isEmpty ? "m4a" : pickedURL.pathExtension
         // Copy in, so playback and diarization survive the original moving/deleting.
-        let dest = AudioCaptureManager.storageDirectory()
-            .appendingPathComponent("import_\(Int(Date().timeIntervalSince1970)).\(ext)")
+        let dest = Self.importDestination(ext: ext)
         do {
             try FileManager.default.copyItem(at: pickedURL, to: dest)
         } catch {
