@@ -93,6 +93,17 @@ targets:
         com.apple.security.temporary-exception.mach-lookup.global-name:
           - com.uygar.parrot-spks
           - com.uygar.parrot-spki
+        # "Websites to ignore" (#169): read the front tab's URL in the browser
+        # holding the mic, via AppleScript. A sandboxed, hardened app needs
+        # both keys; the exception names the only apps Parrot may send Apple
+        # Events to. Keep in sync with BrowserTabReader.browsers.
+        com.apple.security.automation.apple-events: true
+        com.apple.security.temporary-exception.apple-events:
+          - com.google.Chrome
+          - com.microsoft.edgemac
+          - com.brave.Browser
+          - company.thebrowser.Browser
+          - com.apple.Safari
     info:
       path: Parrot/Info.plist
       properties:
@@ -100,6 +111,10 @@ targets:
         # first mic use and never shows it in Privacy → Microphone. Must live here
         # because xcodegen regenerates Info.plist on every generate.
         NSMicrophoneUsageDescription: "Parrot records your microphone so it can transcribe your side of the meeting on-device."
+        # Shown by macOS's Automation prompt, asked only from Settings →
+        # Recording → Call Detection → Grant Access, once per browser (#169).
+        # Without it the Apple Event is denied.
+        NSAppleEventsUsageDescription: "Parrot reads the address of your browser's front tab when a call starts, so it can skip websites you told it to ignore. Nothing leaves your Mac."
         # Shown when macOS asks for Screen Recording, which Parrot uses to capture
         # system audio via ScreenCaptureKit. Also lives here so xcodegen keeps it.
         NSScreenCaptureUsageDescription: "Parrot records your screen during calls only if you turn on Screen Recording in Settings. On macOS 14 it also captures system audio this way. Recordings stay on your Mac."
@@ -142,6 +157,12 @@ targets:
             CFBundleTypeRole: Viewer
             LSHandlerRank: Owner
             LSItemContentTypes: [com.uygar.parrot.profile]
+          # Open With → Parrot for any audio file: imported as a new meeting.
+          # Alternate, so Parrot never becomes the default player.
+          - CFBundleTypeName: Audio recording
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [public.audio]
         # Auto-register bundled fonts (Parrot/Fonts/*.otf, flattened into
         # Resources by xcodegen) — the whole UI runs on Inter.
         ATSApplicationFontsPath: "."

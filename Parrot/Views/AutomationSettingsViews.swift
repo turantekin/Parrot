@@ -50,6 +50,11 @@ struct CallDetectionCard: View {
     @State private var ignored: [String] = CallWatcher.ignoredApps.sorted()
     @AppStorage(CalendarService.remindersKey) private var reminders = false
     @State private var notifications: NotificationAccess.State = .on
+    @State private var ignoredSites: [String] = CallWatcher.ignoredSites.sorted()
+    @State private var siteDraft = ""
+    @State private var siteDraftInvalid = false
+    @State private var browserAccess: BrowserTabReader.Access = .notRunning
+    @State private var granting = false
 
     var body: some View {
         SettingsCard(title: "Call Detection",
@@ -95,12 +100,62 @@ struct CallDetectionCard: View {
                         .controlSize(.small)
                 }
             }
+            SettingsBlockRow(title: "Websites to ignore",
+                             detail: "When a call starts in a browser, Parrot skips it if the front tab is on one of these sites, like chatgpt.com for voice chats. Works in Safari, Chrome, Edge, Brave and Arc, not Firefox.") {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(ignoredSites, id: \.self) { site in
+                        HStack {
+                            Text(site)
+                                .font(Theme.Typography.body)
+                            Spacer()
+                            Button("Remove") {
+                                CallWatcher.ignoredSites.remove(site)
+                                ignoredSites = CallWatcher.ignoredSites.sorted()
+                            }
+                            .controlSize(.small)
+                        }
+                    }
+                    HStack {
+                        TextField("", text: $siteDraft, prompt: Text("chatgpt.com"))
+                            .labelsHidden()
+                            .textFieldStyle(.roundedBorder)
+                            .frame(width: Theme.Metrics.siteField)
+                            .onSubmit(addSite)
+                        Button("Add Site", action: addSite)
+                            .controlSize(.small)
+                            .disabled(siteDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
+                    if siteDraftInvalid {
+                        Hint("Type a website like chatgpt.com.")
+                    }
+                }
+            }
+            SettingsLabeledRow(title: browserAccessTitle, detail: browserAccessDetail) {
+                switch browserAccess {
+                case .notAsked:
+                    Button(granting ? "Asking…" : "Grant Access") { grantBrowserAccess() }
+                        .disabled(granting)
+                case .denied:
+                    Button("Open Privacy Settings") { PermissionFlow.openSettings(pane: "Privacy_Automation") }
+                case .granted, .notRunning:
+                    EmptyView()
+                }
+            }
         }
-        .onAppear { ignored = CallWatcher.ignoredApps.sorted() }
-        .task { notifications = await NotificationAccess.state() }
+        .onAppear {
+            ignored = CallWatcher.ignoredApps.sorted()
+            ignoredSites = CallWatcher.ignoredSites.sorted()
+        }
+        .task {
+            notifications = await NotificationAccess.state()
+            browserAccess = await BrowserTabReader.shared.overallAccess()
+        }
         // Back from System Settings: pick up the new switch.
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            Task { notifications = await NotificationAccess.state() }
+            Task {
+                notifications = await NotificationAccess.state()
+                browserAccess = await BrowserTabReader.shared.overallAccess()
+            }
         }
     }
 
@@ -115,6 +170,50 @@ struct CallDetectionCard: View {
               let app = CallWatcher.appID(at: url) else { return }
         CallWatcher.ignoredApps.insert(app)
         ignored = CallWatcher.ignoredApps.sorted()
+    }
+
+    /// Add / Return: pasted URLs and "www." are cleaned up; anything that
+    /// can't be a site (no dot, spaces) is refused with a hint (#169).
+    private func addSite() {
+        guard let site = SiteMatcher.normalizedEntry(siteDraft) else {
+            siteDraftInvalid = true
+            return
+        }
+        CallWatcher.ignoredSites.insert(site)
+        ignoredSites = CallWatcher.ignoredSites.sorted()
+        siteDraft = ""
+        siteDraftInvalid = false
+    }
+
+    /// macOS asks once per browser; only from here, never during a call.
+    private func grantBrowserAccess() {
+        granting = true
+        Task {
+            browserAccess = await BrowserTabReader.shared.requestAccess()
+            granting = false
+        }
+    }
+
+    private var browserAccessTitle: String {
+        switch browserAccess {
+        case .granted: return "Browser access on"
+        case .notAsked: return "Browser access needed"
+        case .denied: return "Browser access off"
+        case .notRunning: return "Browser access"
+        }
+    }
+
+    private var browserAccessDetail: String {
+        switch browserAccess {
+        case .granted:
+            return "Parrot can read the front tab's address in your open browsers. It does so only when a call starts."
+        case .notAsked:
+            return "To see which site a call is on, Parrot needs your OK to read the browser's front tab. macOS asks once per browser."
+        case .denied:
+            return "Allow Parrot for your browsers under Privacy & Security → Automation, then come back. Until then every browser call counts."
+        case .notRunning:
+            return "Open your browser to check or grant access."
+        }
     }
 
     private var detail: String {
@@ -261,6 +360,7 @@ struct CallPromptBanner: View {
     let onAccept: () -> Void
     let onDismiss: () -> Void
     var onIgnoreApp: (() -> Void)?
+    var onIgnoreSite: (() -> Void)?
 
     var body: some View {
         HStack(spacing: 10) {
@@ -282,6 +382,9 @@ struct CallPromptBanner: View {
                 .controlSize(.small)
             Menu {
                 Button(prompt.kind == .start ? "Not Now" : "Keep Recording", action: onDismiss)
+                if let onIgnoreSite, prompt.kind == .start, let site = prompt.site {
+                    Button("Never for \(site)", action: onIgnoreSite)
+                }
                 if let onIgnoreApp, prompt.kind == .start, prompt.appID != CallDetector.unknownApp {
                     Button("Never for \(prompt.appName)", action: onIgnoreApp)
                 }

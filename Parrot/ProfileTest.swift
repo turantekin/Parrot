@@ -66,6 +66,8 @@ enum ProfileTest {
         testTranscriptMerge()
         testCallDetector()
         testCallDetectorApps()
+        testSiteMatcher()
+        testBrowserTabReader()
         testCalendarPick()
         testCalendarText()
         testCalendarProfileMatch()
@@ -2500,14 +2502,16 @@ enum ProfileTest {
               m("en", .deepgram, "tr", 0.99) == "tr")
         check("lang: same language → quiet", m("tr", .deepgram, "tr", 0.99) == nil)
         check("lang: unsure guess → quiet", m("en", .local, "tr", 0.3) == nil)
-        check("lang: Deepgram auto can't do Turkish → offer Turkish", m(nil, .deepgram, "tr", 0.99) == "tr")
+        check("lang: Deepgram auto covers Turkish now → quiet", m(nil, .deepgram, "tr", 0.99) == nil)
         check("lang: Deepgram auto covers Spanish → quiet", m(nil, .deepgram, "es", 0.99) == nil)
         check("lang: Whisper auto handles Turkish → quiet", m(nil, .local, "tr", 0.99) == nil)
         check("lang: never offer a language the picker lacks", m("en", .local, "sw", 0.99) == nil)
-        // #162: Tamil is pickable, so the check can offer it, and Deepgram's
-        // auto-detect can't do it, so a Tamil call there gets the offer too.
+        // #162: Tamil is pickable, so the check can offer it. Deepgram's
+        // 55-language auto-detect covers it, so no offer there.
         check("lang: Tamil call pinned to English → offer Tamil", m("en", .local, "ta", 0.95) == "ta")
-        check("lang: Deepgram auto can't do Tamil → offer Tamil", m(nil, .deepgram, "ta", 0.95) == "ta")
+        check("lang: Deepgram auto covers Tamil → quiet", m(nil, .deepgram, "ta", 0.95) == nil)
+        check("lang: Deepgram auto covers every picker language",
+              TranscriptionLanguage.options.allSatisfy { TranscriptionLanguage.deepgramMulti.contains($0.code) })
         check("lang: Tamil is in the picker", TranscriptionLanguage.name("ta") == "Tamil")
     }
 
@@ -3447,6 +3451,96 @@ enum ProfileTest {
         check("name: unknown process", D.displayName(for: D.unknownApp) == "Another app")
         check("auto-record defaults to ask", AutoRecordMode(rawValue: "nonsense") == nil
               && (UserDefaults.standard.string(forKey: "__none__").flatMap(AutoRecordMode.init) ?? .ask) == .ask)
+    }
+
+    /// "Websites to ignore" (#169): host matcher and the typed-entry normalizer.
+    @MainActor
+    static func testSiteMatcher() {
+        let S = SiteMatcher.self
+        let gpt: Set<String> = ["chatgpt.com"]
+        check("site: exact host", S.matches(url: "https://chatgpt.com/c/123", patterns: gpt))
+        check("site: subdomain", S.matches(url: "https://www.chatgpt.com/", patterns: gpt))
+        check("site: deep subdomain", S.matches(url: "https://a.b.chatgpt.com", patterns: gpt))
+        check("site: look-alike is not a match", !S.matches(url: "https://notchatgpt.com/", patterns: gpt))
+        check("site: suffix inside a label is not a match", !S.matches(url: "https://chatgpt.com.evil.io/", patterns: gpt))
+        check("site: case-insensitive", S.matches(url: "HTTPS://ChatGPT.COM/", patterns: gpt))
+        check("site: trailing dot", S.matches(url: "https://chatgpt.com./", patterns: gpt))
+        check("site: port dropped", S.matches(url: "https://chatgpt.com:8443/x", patterns: gpt))
+        check("site: user info dropped", S.matches(url: "https://me:pw@chatgpt.com/", patterns: gpt))
+        check("site: http too", S.matches(url: "http://chatgpt.com", patterns: gpt))
+        check("site: query, no path", S.matches(url: "https://chatgpt.com?x=1", patterns: gpt))
+        check("site: IP exact", S.matches(url: "http://192.168.1.10:3000/", patterns: ["192.168.1.10"]))
+        check("site: IP never by suffix", !S.matches(url: "http://10.192.168.1.10/", patterns: ["192.168.1.10"]))
+        check("site: punycode host matches", S.matches(url: "https://xn--bcher-kva.de/", patterns: ["xn--bcher-kva.de"]))
+        check("site: unicode host matches punycode entry", S.matches(host: "bücher.de", patterns: ["xn--bcher-kva.de"]))
+        check("site: chrome:// never matches", !S.matches(url: "chrome://newtab/", patterns: ["newtab"]))
+        check("site: about:blank never matches", !S.matches(url: "about:blank", patterns: gpt))
+        check("site: file: never matches", !S.matches(url: "file:///Users/me/chatgpt.com.html", patterns: gpt))
+        check("site: data: never matches", !S.matches(url: "data:text/html,chatgpt.com", patterns: gpt))
+        check("site: blob: never matches", !S.matches(url: "blob:https://chatgpt.com/1234", patterns: gpt))
+        check("site: empty URL never matches", !S.matches(url: "", patterns: gpt))
+        check("site: IPv6 never matches", !S.matches(url: "http://[::1]:8080/", patterns: ["::1"]))
+        check("site: empty list never matches", !S.matches(url: "https://chatgpt.com", patterns: []))
+        check("site: host of URL", S.host(ofURL: "https://Me@WWW.ChatGPT.com.:443/c?q#f") == "www.chatgpt.com")
+        check("site: no host for chrome://", S.host(ofURL: "chrome://settings") == nil)
+        let E = S.normalizedEntry
+        check("site entry: URL inside query", E("meet.example.com/?next=https://other.example.org") == "meet.example.com")
+        check("site entry: URL inside path", E("meet.example.com/https://other.example.org") == "meet.example.com")
+        check("site entry: plain", E("chatgpt.com") == "chatgpt.com")
+        check("site entry: scheme and path stripped", E("https://chatgpt.com/c/123?x=1#y") == "chatgpt.com")
+        check("site entry: www. stripped", E("www.chatgpt.com") == "chatgpt.com")
+        check("site entry: pasted www URL", E("https://www.ChatGPT.com/") == "chatgpt.com")
+        check("site entry: case folded", E("ChatGPT.COM") == "chatgpt.com")
+        check("site entry: trailing dot", E("chatgpt.com.") == "chatgpt.com")
+        check("site entry: port dropped", E("chatgpt.com:443") == "chatgpt.com")
+        check("site entry: spaces trimmed", E("  chatgpt.com \n") == "chatgpt.com")
+        check("site entry: wildcard prefix", E("*.chatgpt.com") == "chatgpt.com")
+        check("site entry: subdomain kept", E("voice.chatgpt.com") == "voice.chatgpt.com")
+        check("site entry: IP kept", E("192.168.1.10") == "192.168.1.10")
+        check("site entry: unicode stored as punycode", E("bücher.de") == "xn--bcher-kva.de")
+        check("site entry: punycode kept", E("xn--bcher-kva.de") == "xn--bcher-kva.de")
+        check("site entry: bare TLD refused", E("com") == nil)
+        check("site entry: www.com refused", E("www.com") == nil)
+        check("site entry: no dot refused", E("localhost") == nil)
+        check("site entry: empty refused", E("") == nil)
+        check("site entry: spaces inside refused", E("chat gpt.com") == nil)
+        check("site entry: empty label refused", E("chatgpt..com") == nil)
+        check("site entry: IPv6 refused", E("[::1]") == nil)
+        check("site entry: underscore refused", E("chat_gpt.com") == nil)
+        check("site: punycode münchen", S.punycode("münchen") == "mnchen-3ya")
+        check("site: punycode all non-ASCII", S.punycode("ü") == "tda")
+        check("site: IPv4 yes", S.isIPv4("10.0.0.1"))
+        check("site: IPv4 256 no", !S.isIPv4("10.0.0.256"))
+        check("site: IPv4 three parts no", !S.isIPv4("10.0.1"))
+    }
+
+    /// "Websites to ignore" (#169): which browsers can be read, the script,
+    /// and how the Automation permission reads.
+    @MainActor
+    static func testBrowserTabReader() {
+        let B = BrowserTabReader.self
+        check("browser: Chrome readable", B.browser(for: "com.google.Chrome")?.tab == "active tab")
+        check("browser: Arc helper folded, any case",
+              B.browser(for: "company.thebrowser.browser")?.bundleID == "company.thebrowser.Browser")
+        check("browser: Safari uses current tab", B.browser(for: "com.apple.Safari")?.tab == "current tab")
+        check("browser: Firefox not readable", B.browser(for: "org.mozilla.firefox") == nil)
+        check("browser: Zoom not a browser", B.browser(for: "us.zoom.xos") == nil)
+        check("browser: Chrome helper folds to a readable browser",
+              B.browser(for: CallDetector.normalizedAppID("com.google.Chrome.helper")) != nil)
+        check("browser: script targets by id",
+              B.script(bundleID: "com.google.Chrome", tab: "active tab").contains("tell application id \"com.google.Chrome\""))
+        check("browser: script has a timeout",
+              B.script(bundleID: "com.apple.Safari", tab: "current tab").contains("with timeout of 2 seconds"))
+        check("browser: access granted", B.access(forStatus: 0) == .granted)
+        check("browser: access not asked", B.access(forStatus: -1744) == .notAsked)
+        check("browser: access denied", B.access(forStatus: -1743) == .denied)
+        check("browser: browser not running", B.access(forStatus: -600) == .notRunning)
+        check("browser: other errors fail open", B.access(forStatus: -50) == .denied)
+        check("browser: none running", B.combined([.notRunning, .notRunning]) == .notRunning)
+        check("browser: all granted", B.combined([.granted, .notRunning]) == .granted)
+        check("browser: one not asked", B.combined([.granted, .notAsked]) == .notAsked)
+        check("browser: can still request another browser", B.combined([.notAsked, .denied, .granted]) == .notAsked)
+        check("browser: denied after all asked", B.combined([.denied, .granted]) == .denied)
     }
 
     static func event(_ id: String, _ title: String, start: TimeInterval, minutes: Double,
@@ -4556,6 +4650,32 @@ enum ProfileTest {
               && URL(string: "openparrot://meeting/nope").flatMap(ParrotLink.parse) == nil
               && URL(string: "openparrot://settings/\(id.uuidString)").flatMap(ParrotLink.parse) == nil
               && URL(string: "openparrot://meeting/\(id.uuidString)?t=-5").flatMap(ParrotLink.parse).map { $0.time == nil } == true)
+
+        // Opened with Parrot: one application(_:open:) call can mix profiles, links and audio.
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("parrot-open-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        let opened = [tmp.appendingPathComponent("Sales.parrotprofile"), URL(string: ParrotLink.app(id, at: 12))!,
+                      tmp.appendingPathComponent("20261127181102.mp3"), tmp.appendingPathComponent("notes.txt"),
+                      tmp.appendingPathComponent("Standup.m4a")]
+        check("open: only audio is imported, profiles and links go their own way",
+              opened.filter(\.isImportableAudio).map(\.lastPathComponent) == ["20261127181102.mp3", "Standup.m4a"]
+              && opened.compactMap(ParrotLink.parse).count == 1
+              && opened.filter { $0.pathExtension == "parrotprofile" }.count == 1)
+        let recorded = Date(timeIntervalSince1970: 1_764_267_062)
+        try? FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
+        try? Data([0xFF, 0xF3, 0x48, 0xC4]).write(to: opened[2])
+        try? FileManager.default.setAttributes([.modificationDate: recorded], ofItemAtPath: opened[2].path)
+        let staged = ParrotAppDelegate.stageOpenedAudio(opened[2])
+        defer { staged.map { try? FileManager.default.removeItem(at: $0.deletingLastPathComponent()) } }
+        check("open: the staged copy keeps the name (title) and modification date (meeting date)",
+              staged?.lastPathComponent == "20261127181102.mp3"
+              && staged.flatMap { try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate } == recorded
+              && staged.flatMap { try? Data(contentsOf: $0) } == Data([0xFF, 0xF3, 0x48, 0xC4]))
+        check("open: a file that can't be read is skipped, not staged",
+              ParrotAppDelegate.stageOpenedAudio(tmp.appendingPathComponent("missing.mp3")) == nil)
+        check("import: two imports in the same second get their own file",
+              RecordingManager.importDestination(ext: "mp3") != RecordingManager.importDestination(ext: "mp3")
+              && RecordingManager.importDestination(ext: "mp3").pathExtension == "mp3")
         check("mcp: instructions ask for open-in-Parrot links", MCPServer.instructions.contains("https://openparrot.app/open#m="))
         check("ai apps: paste steps say Terminal, not a chat", AIApps.pasteSteps(.codex).first?.contains("Terminal app, not a chat") == true
               && AIApps.pasteSteps(.codex).last?.contains("ChatGPT") == true && AIApps.pasteSteps(.claudeCode).last?.contains("Claude Code") == true)

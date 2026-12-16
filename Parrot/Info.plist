@@ -20,6 +20,18 @@
 				<string>com.uygar.parrot.profile</string>
 			</array>
 		</dict>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>Audio recording</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>public.audio</string>
+			</array>
+		</dict>
 	</array>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
@@ -52,6 +64,8 @@
 	</array>
 	<key>CFBundleVersion</key>
 	<string>1</string>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>Parrot reads the address of your browser's front tab when a call starts, so it can skip websites you told it to ignore. Nothing leaves your Mac.</string>
 	<key>NSAudioCaptureUsageDescription</key>
 	<string>Parrot records your meeting's audio (what you hear) to transcribe it on-device.</string>
 	<key>NSCalendarsFullAccessUsageDescription</key>
