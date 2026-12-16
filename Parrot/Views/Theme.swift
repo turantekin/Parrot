@@ -167,6 +167,8 @@ enum Theme {
         static let pillRadius: CGFloat = 22
         /// A calendar's colour dot in the calendar picker.
         static let calendarDot: CGFloat = 8
+        /// Settings → Call Detection: the "Websites to ignore" entry field.
+        static let siteField: CGFloat = 220
         /// The menu-bar label: recording dot, and the gap between its parts.
         static let menuBarDot: CGFloat = 6
         static let menuBarGap: CGFloat = 4

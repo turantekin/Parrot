@@ -26,5 +26,15 @@
 		<string>com.uygar.parrot-spks</string>
 		<string>com.uygar.parrot-spki</string>
 	</array>
+	<key>com.apple.security.automation.apple-events</key>
+	<true/>
+	<key>com.apple.security.temporary-exception.apple-events</key>
+	<array>
+		<string>com.google.Chrome</string>
+		<string>com.microsoft.edgemac</string>
+		<string>com.brave.Browser</string>
+		<string>company.thebrowser.Browser</string>
+		<string>com.apple.Safari</string>
+	</array>
 </dict>
 </plist>

@@ -90,6 +90,17 @@ targets:
         com.apple.security.temporary-exception.mach-lookup.global-name:
           - com.uygar.parrot-spks
           - com.uygar.parrot-spki
+        # "Websites to ignore" (#169): read the front tab's URL in the browser
+        # holding the mic, via AppleScript. A sandboxed, hardened app needs
+        # both keys; the exception names the only apps Parrot may send Apple
+        # Events to. Keep in sync with BrowserTabReader.browsers.
+        com.apple.security.automation.apple-events: true
+        com.apple.security.temporary-exception.apple-events:
+          - com.google.Chrome
+          - com.microsoft.edgemac
+          - com.brave.Browser
+          - company.thebrowser.Browser
+          - com.apple.Safari
     info:
       path: Parrot/Info.plist
       properties:
@@ -97,6 +108,10 @@ targets:
         # first mic use and never shows it in Privacy → Microphone. Must live here
         # because xcodegen regenerates Info.plist on every generate.
         NSMicrophoneUsageDescription: "Parrot records your microphone so it can transcribe your side of the meeting on-device."
+        # Shown by macOS's Automation prompt, asked only from Settings →
+        # Recording → Call Detection → Grant Access, once per browser (#169).
+        # Without it the Apple Event is denied.
+        NSAppleEventsUsageDescription: "Parrot reads the address of your browser's front tab when a call starts, so it can skip websites you told it to ignore. Nothing leaves your Mac."
         # Shown when macOS asks for Screen Recording, which Parrot uses to capture
         # system audio via ScreenCaptureKit. Also lives here so xcodegen keeps it.
         NSScreenCaptureUsageDescription: "Parrot captures system audio from your meetings via screen recording. Only audio is used — never screen content."
