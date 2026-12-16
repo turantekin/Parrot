@@ -154,7 +154,7 @@ Whisper auto-detects the language of the call, or you can pin one of 15 (English
 - **Sentences, not fragments.** Lines land as whole sentences when the speaker pauses, with a live grey preview while they're still talking. Silence is never transcribed.
 - **Never loses a meeting.** If Parrot crashes or gets force-quit mid-call, the recording is recovered with its transcript and report on next launch. ⌘Q mid-call finishes the recording first.
 - **Forgot to hit stop?** After 15 minutes with nobody talking, Parrot asks *Still recording?* An idle room isn't turned into words, and if you want the tail gone anyway, right-click a line and choose *Delete Everything After This Line*. The audio is kept in full.
-- **Import recordings.** Drop an audio file (m4a, mp3, wav, aac, aiff, caf) on the window and it's transcribed, split by speaker and summarised like a live call.
+- **Import recordings.** Drop an audio file (m4a, mp3, wav, aac, aiff, caf) on the window, or open it with Parrot from Finder, and it's transcribed, split by speaker and summarised like a live call.
 - **Export** a meeting as Markdown, TXT (notes, report, Assistant cards and transcript in one file) or SRT subtitles, and the report as a PDF to share. Notes saved to a folder (an Obsidian vault works well) stay up to date when you name speakers or write the report, and Parrot never overwrites a note you edited.
 - **Searchable history.** Search titles and transcripts, meetings grouped by day, with a talk-ratio strip on each.
 - **A parrot in your menu bar.** Start and stop from anywhere, see the call time (and whether you're muted) at a glance, switch profile, copy your last report, and with your calendar connected, join your next call and record it in one click. Prefer it there only? One setting hides the Dock icon while the window is closed. Home keeps a dashboard of your meetings, hours and words.
@@ -177,7 +177,7 @@ This is a microphone-and-system-audio app, so you shouldn't have to take my word
 | Groq or Deepgram transcription, Groq polish pass | Call audio | Groq or Deepgram | Only if you pick that engine |
 | Calendar | Nothing (read locally through macOS's calendar store) | No one | Only if you connect it |
 | Calendar invite for the Assistant | Event title, guest names, notes (dial-in details removed) | Anthropic, or the server you picked | Only if you turn on "Brief the Assistant from the invite" |
-| Call detection | Nothing (asks macOS which apps use the mic) | No one | Unless you turn it off |
+| Call detection | Nothing (asks macOS which apps use the mic, and reads your browser's front tab address if you allow it, to skip websites you ignore) | No one | Unless you turn it off |
 | Ask Parrot | The few best-matching excerpts and the chat's recent messages (never on-device-only meetings) | The AI you pick for Ask Parrot (your reports AI by default) | Only with a cloud AI; nothing with Ollama |
 | Follow-up email | The meeting's transcript | Your reports AI | Only when you draft one |
 | Write report | The meeting's transcript | Your reports AI (on your Mac for on-device-only meetings) | Only when you click it |
