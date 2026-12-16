@@ -13,10 +13,11 @@ struct WhatsNew: Equatable {
 
     /// The entry for the version being released. Empty highlights until the
     /// next release writes its own: no card, no notes.
-    static let current = WhatsNew(version: "0.29.13", headline: "Parrot learned which apps to ignore", highlights: [
-        "Dictating into the Claude app no longer starts a recording.",
-        "In automatic mode, the recording notice can now stop and skip that app next time.",
-        "Add any app to Apps to ignore in Settings, under Recording.",
+    static let current = WhatsNew(version: "0.30.0", headline: "Parrot can now record the call window too", highlights: [
+        "Keep a video of the call, in step with the audio. Off until you turn it on in Settings.",
+        "Tell Parrot which websites aren't calls, like chatgpt.com, in Settings, under Recording.",
+        "Right-click an audio file in Finder and open it with Parrot to get a transcript.",
+        "Tamil joins the language list, and Deepgram's auto-detect now follows 55 languages.",
     ])
 
     /// For the help shot and the harness.
