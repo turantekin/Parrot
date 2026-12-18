@@ -1066,6 +1066,7 @@ struct MeetingDetailView: View {
     private var nameVoicesCardVisible: Bool {
         meeting.status == .done && meeting.otherSpeakerLabels.count >= 2
             && !unnamedSpeakerLabels.isEmpty && !meeting.speakerPromptDismissed
+            && !audioMissing  // nothing to listen to yet
     }
 
     private var detectSpeakersButton: some View {
