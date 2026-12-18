@@ -93,6 +93,7 @@ enum ProfileTest {
         testRedactor()
         testRetention()
         testScreenRecorder()
+        testAudioCompressor()
         testPrivacyLedgerAndConsent()
         testLiveLabelStability()
         testAskRoute()
