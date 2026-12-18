@@ -86,7 +86,10 @@ struct MeetingDetailView: View {
             // Audio player bar — persists above the tabs (drives transcript +
             // insight seeking). Needs a real audio file: a recovered call whose .caf
             // couldn't be finalized has its path cleared, so hide the dead control.
-            if meeting.status == .done || meeting.status == .processing,
+            if meeting.status == .done || meeting.status == .processing, audioMissing {
+                missingAudioNote
+                Divider()
+            } else if meeting.status == .done || meeting.status == .processing,
                meeting.systemAudioPath.nilIfEmpty != nil {
                 audioPlayerBar
                 Divider()
@@ -868,7 +871,7 @@ struct MeetingDetailView: View {
                 Divider()
             }
             if !nameVoicesCardVisible, meeting.status == .done,
-               meeting.systemAudioPath.nilIfEmpty != nil {
+               meeting.systemAudioPath.nilIfEmpty != nil, !audioMissing {
                 // Re-run on-device speaker detection — fixes old meetings
                 // recorded before real diarization, and bad splits after
                 // threshold tuning. Lives inside the card when it's shown.
@@ -1190,6 +1193,31 @@ struct MeetingDetailView: View {
     }
 
     // MARK: - Audio Playback
+
+    /// The meeting points at audio that isn't there: its folder is on a drive
+    /// that isn't connected, or the file was moved by hand (#160).
+    private var audioMissing: Bool {
+        guard let path = meeting.systemAudioPath.nilIfEmpty else { return false }
+        return !FileManager.default.fileExists(atPath: path)
+    }
+
+    private var missingAudioNote: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "waveform.slash")
+                .foregroundStyle(Theme.Colors.ink2)
+            Text("Audio not available. It may be on a drive that isn't connected.")
+                .font(Theme.Typography.secondary)
+                .foregroundStyle(Theme.Colors.ink2)
+            Spacer()
+            Button("Show Folder") {
+                let folder = (meeting.systemAudioPath as NSString).deletingLastPathComponent
+                let open = FileManager.default.fileExists(atPath: folder) ? folder : AudioStorage.directory().path
+                NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: open)
+            }
+        }
+        .padding(.horizontal, Theme.Metrics.pad)
+        .padding(.vertical, 8)
+    }
 
     private func prepareAudioPlayer() {
         // Two separate tracks were recorded: system audio ("Them") and the mic

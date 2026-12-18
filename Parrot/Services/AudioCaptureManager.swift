@@ -933,12 +933,8 @@ final class AudioCaptureManager: NSObject {
 
     // MARK: - Storage
 
-    static func storageDirectory() -> URL {
-        let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
-        let dir = appSupport.appendingPathComponent("Parrot/Audio", isDirectory: true)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        return dir
-    }
+    /// The built-in folder, or the one chosen in Settings → Storage (#160).
+    static func storageDirectory() -> URL { AudioStorage.directory() }
 }
 
 // MARK: - SCStreamOutput

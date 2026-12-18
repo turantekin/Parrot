@@ -54,6 +54,8 @@ struct SettingsView: View {
     @AppStorage("whisperModel") private var selectedModel = "base"
     @AppStorage("appearance") private var appearance = Appearance.system
     @AppStorage(RecordingManager.compressKey) private var compressAudio = true
+    /// A new audio folder (nil = back to the built-in one) waiting for "Move".
+    @State private var folderChoice: FolderChoice?
     @AppStorage(ParrotAppDelegate.hideDockKey) private var hideDock = false
     @AppStorage("copilotEnabled") private var copilotEnabled = false
     @AppStorage(LiveNudgeSession.defaultsKey) private var liveNudges = true
@@ -215,6 +217,50 @@ struct SettingsView: View {
                maxHeight: isEmbedded ? .infinity : nil)
     }
 
+    // MARK: - Audio folder (#160)
+
+    struct FolderChoice {
+        let url: URL?
+        let count: Int
+        let bytes: Int64
+
+        var message: String {
+            let name = url?.lastPathComponent ?? "the built-in folder"
+            guard count > 0 else { return "New recordings will be saved in \(name)." }
+            let size = ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+            return "Parrot will move \(count) recordings (\(size)) to \(name). New recordings will be saved there too."
+        }
+    }
+
+    private func chooseAudioFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.prompt = "Choose"
+        panel.message = "Choose where Parrot keeps recordings."
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        confirmFolder(url)
+    }
+
+    private func confirmFolder(_ url: URL?) {
+        let target = url ?? AudioStorage.builtIn()
+        let (count, bytes) = recordingManager.audioToMove(into: target)
+        folderChoice = FolderChoice(url: url, count: count, bytes: bytes)
+    }
+
+    private func applyFolder(_ choice: FolderChoice) {
+        if let url = choice.url {
+            do { try AudioStorage.setFolder(url) } catch {
+                NSLog("Parrot: couldn't keep access to the audio folder: \(error.localizedDescription)")
+                return
+            }
+        } else {
+            AudioStorage.clearFolder()
+        }
+        Task { await recordingManager.moveAudio(to: AudioStorage.directory()) }
+    }
+
     // MARK: - General
 
     private var generalPage: some View {
@@ -255,9 +301,24 @@ struct SettingsView: View {
                                 .truncationMode(.middle)
                         }
                         Spacer(minLength: 12)
+                        Button("Change…") { chooseAudioFolder() }
+                            .disabled(recordingManager.storageProgress != nil)
                         Button("Show in Finder") {
                             NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: path)
                         }
+                    }
+                }
+                if AudioStorage.usingFallback {
+                    SettingsRow {
+                        Text("Can't reach \(AudioStorage.chosen?.lastPathComponent ?? "your chosen folder"). New recordings go to the built-in folder until it's back.")
+                            .font(Theme.Typography.secondary)
+                            .foregroundStyle(Theme.Colors.warn)
+                    }
+                }
+                if AudioStorage.chosen != nil || AudioStorage.usingFallback {
+                    SettingsLabeledRow(title: "Built-in folder", detail: "Move recordings back inside Parrot.") {
+                        Button("Use Built-in Folder") { confirmFolder(nil) }
+                            .disabled(recordingManager.storageProgress != nil)
                     }
                 }
                 SettingsToggleRow(
@@ -281,6 +342,14 @@ struct SettingsView: View {
                 }
             }
             .task { await recordingManager.refreshUncompressedBytes() }
+            .alert("Move recordings?", isPresented: Binding(
+                get: { folderChoice != nil }, set: { if !$0 { folderChoice = nil } }
+            ), presenting: folderChoice) { choice in
+                Button("Move") { applyFolder(choice) }
+                Button("Cancel", role: .cancel) {}
+            } message: { choice in
+                Text(choice.message)
+            }
 
             SettingsCard(title: "About") {
                 SettingsLabeledRow(title: "Version", first: true) {

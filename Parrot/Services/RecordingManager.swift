@@ -115,6 +115,8 @@ final class RecordingManager {
     var uncompressedBytes: Int64 = 0
     @ObservationIgnored var compressQueue: [CompressJob] = []
     @ObservationIgnored var compressTask: Task<Void, Never>?
+    /// Recordings are being moved to another folder: compression waits.
+    @ObservationIgnored var isMovingAudio = false
     /// Report rewrites running (or just failed), by meeting id. Here, not in
     /// the sheet, so "Keep working" can close the sheet; see startRewrite.
     var rewrites: [UUID: RewriteRun] = [:]
@@ -165,6 +167,8 @@ final class RecordingManager {
     /// Initialize and load the default WhisperKit model
     func prepare(modelContext: ModelContext) async {
         self.modelContext = modelContext
+        // A chosen audio folder needs its scope open before recovery reads paths.
+        AudioStorage.openScopes()
         recoverInterruptedRecordings(in: modelContext)
         profileStore.seedAndMigrateIfNeeded(context: modelContext, knowledgeBase: knowledgeBase)
         // Detection needs no model to watch the mic; it declines to offer a
@@ -229,12 +233,20 @@ final class RecordingManager {
         }
     }
 
+    /// Only a file that's there but won't open (a crash left its header
+    /// unfinished) loses its paths. A missing one may be on a drive that isn't
+    /// connected: keep the paths so it plays again once it's back.
+    nonisolated static func shouldDropAudioPaths(fileExists: Bool, opens: Bool) -> Bool {
+        fileExists && !opens
+    }
+
     private func finishRecoveryWork(meeting: Meeting) async {
         // Audio is best-effort: a crash leaves the .caf header unfinalized, so it may
         // not open. If it doesn't, drop the paths so no dead player shows and
         // diarization is skipped cleanly (segments keep their live "Me"/"Them" labels).
         if let path = meeting.systemAudioPath.nilIfEmpty,
-           (try? AVAudioFile(forReading: URL(fileURLWithPath: path))) == nil {
+           Self.shouldDropAudioPaths(fileExists: FileManager.default.fileExists(atPath: path),
+                                     opens: (try? AVAudioFile(forReading: URL(fileURLWithPath: path))) != nil) {
             meeting.systemAudioPath = ""
             meeting.micAudioPath = nil
             try? modelContext?.save()

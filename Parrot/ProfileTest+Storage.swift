@@ -1,4 +1,5 @@
 import AVFoundation
+import SwiftData
 import Foundation
 
 /// Audio storage (#160): compressing finished tracks, choosing the folder,
@@ -106,5 +107,120 @@ extension ProfileTest {
         check("compress pick: a done meeting gives both tracks, in order",
               both.map(\.path) == ["/system.caf", "/mic.caf"] && both.allSatisfy { $0.meetingID == id })
         check("compress pick: a failed call (salvaged) is compressed too", pick([item(.failed, ["/a.caf"])]).count == 1)
+    }
+}
+
+extension ProfileTest {
+    static func testAudioFolder() {
+        let dir = storageTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let folder = dir.appendingPathComponent("Chosen", isDirectory: true)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        FileManager.default.createFile(atPath: folder.appendingPathComponent("mic_a.caf").path, contents: Data([1]))
+
+        let moves = AudioStorage.plannedMoves(
+            paths: ["/old/system_a.caf", "/old/mic_a.caf", folder.appendingPathComponent("system_b.caf").path, ""],
+            into: folder)
+        check("folder: a path already inside is not moved", !moves.contains { $0.from.hasSuffix("system_b.caf") })
+        check("folder: empty paths are not moved", !moves.contains { $0.from.isEmpty })
+        check("folder: a free name keeps its name",
+              moves.first { $0.from == "/old/system_a.caf" }?.to == folder.appendingPathComponent("system_a.caf").path)
+        check("folder: a clash gets a number",
+              moves.first { $0.from == "/old/mic_a.caf" }?.to == folder.appendingPathComponent("mic_a 2.caf").path)
+        let twice = AudioStorage.plannedMoves(paths: ["/x/system_c.caf", "/y/system_c.caf"], into: folder)
+        check("folder: two files with one name in one batch don't clash",
+              Set(twice.map(\.to)).count == 2)
+
+        // Copy, then check the copy, before anything points at it.
+        let src = dir.appendingPathComponent("system_src.caf")
+        FileManager.default.createFile(atPath: src.path, contents: Data(repeating: 7, count: 4096))
+        let dst = folder.appendingPathComponent("system_src.caf")
+        check("folder: a verified copy lands", (try? AudioStorage.copyVerified(from: src.path, to: dst.path)) != nil
+              && FileManager.default.fileExists(atPath: dst.path))
+        check("folder: the original stays until the meeting points at the copy",
+              FileManager.default.fileExists(atPath: src.path))
+        check("folder: copying a missing file fails cleanly",
+              (try? AudioStorage.copyVerified(from: dir.appendingPathComponent("gone.caf").path,
+                                              to: folder.appendingPathComponent("gone.caf").path)) == nil
+              && !FileManager.default.fileExists(atPath: folder.appendingPathComponent("gone.caf").path))
+
+        check("folder: with no folder chosen, recordings use the built-in one",
+              AudioStorage.directory(chosen: nil) == AudioStorage.builtIn())
+        check("folder: an unreachable chosen folder falls back to the built-in one",
+              AudioStorage.directory(chosen: dir.appendingPathComponent("Unplugged")) == AudioStorage.builtIn())
+        check("folder: a reachable chosen folder is used", AudioStorage.directory(chosen: folder) == folder)
+
+        check("recovery: a missing file keeps its paths (drive not connected)",
+              !RecordingManager.shouldDropAudioPaths(fileExists: false, opens: false))
+        check("recovery: a broken file drops its paths", RecordingManager.shouldDropAudioPaths(fileExists: true, opens: false))
+        check("recovery: a good file keeps its paths", !RecordingManager.shouldDropAudioPaths(fileExists: true, opens: true))
+    }
+}
+
+extension ProfileTest {
+    /// The real manager on an in-memory store and real files: move a
+    /// meeting's recordings, then compress them where they landed.
+    @MainActor
+    static func testMoveAndCompressMeetings() {
+        let schema = Schema([Meeting.self, TranscriptSegment.self, CallInsight.self, CallProfile.self, SpeakerProfile.self])
+        guard let container = try? ModelContainer(
+            for: schema, configurations: [ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)]
+        ) else { check("move: container", false); return }
+        let context = container.mainContext
+        let rm = RecordingManager(memory: MeetingMemory(directory: nil), chats: AskChatStore(directory: nil))
+        rm.attachForHarness(modelContext: context)
+
+        let dir = storageTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let old = dir.appendingPathComponent("Old", isDirectory: true)
+        let new = dir.appendingPathComponent("New", isDirectory: true)
+        for d in [old, new] { try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true) }
+        let system = old.appendingPathComponent("system_x.caf"), mic = old.appendingPathComponent("mic_x.caf")
+        do {
+            try writePCMTrack(system, seconds: 5)
+            try writePCMTrack(mic, seconds: 5)
+        } catch { check("move: tracks written", false); return }
+
+        let done = Meeting(title: "Done call", systemAudioPath: system.path, micAudioPath: mic.path)
+        done.status = .done
+        let busy = Meeting(title: "Still processing", systemAudioPath: old.appendingPathComponent("system_y.caf").path)
+        busy.status = .processing
+        FileManager.default.createFile(atPath: busy.systemAudioPath, contents: Data([1, 2, 3]))
+        let gone = Meeting(title: "File gone", systemAudioPath: old.appendingPathComponent("system_gone.caf").path)
+        gone.status = .done
+        [done, busy, gone].forEach(context.insert)
+        try? context.save()
+
+        let preview = rm.audioToMove(into: new)
+        check("move: the confirmation counts finished meetings with files only", preview.count == 1 && preview.bytes > 0)
+
+        let sem = DispatchSemaphore(value: 0)
+        Task { @MainActor in
+            let result = await rm.moveAudio(to: new)
+            check("move: one meeting moved, none failed", result.moved == 1 && result.failed == 0)
+            check("move: the meeting points at the new folder",
+                  done.systemAudioPath == new.appendingPathComponent("system_x.caf").path
+                      && done.micAudioPath == new.appendingPathComponent("mic_x.caf").path)
+            check("move: the files are there", FileManager.default.fileExists(atPath: done.systemAudioPath)
+                  && FileManager.default.fileExists(atPath: done.micAudioPath ?? ""))
+            check("move: the originals are gone", !FileManager.default.fileExists(atPath: system.path)
+                  && !FileManager.default.fileExists(atPath: mic.path))
+            check("move: a meeting still processing stays put",
+                  busy.systemAudioPath.hasPrefix(old.path) && FileManager.default.fileExists(atPath: busy.systemAudioPath))
+            check("move: a missing file keeps its path", gone.systemAudioPath == old.appendingPathComponent("system_gone.caf").path)
+            check("move: progress clears", rm.storageProgress == nil)
+
+            UserDefaults.standard.setVolatileDomain([RecordingManager.compressKey: true], forName: UserDefaults.argumentDomain)
+            rm.compressAfterCall(done)
+            await rm.compressTask?.value
+            check("compress after call: both tracks compressed in the new folder",
+                  !AudioCompressor.needsCompression(URL(fileURLWithPath: done.systemAudioPath))
+                      && !AudioCompressor.needsCompression(URL(fileURLWithPath: done.micAudioPath ?? ""))
+                      && (try? AVAudioFile(forReading: URL(fileURLWithPath: done.systemAudioPath)))?.length ?? 0 > 79_000)
+            check("compress after call: nothing marked failed", !done.audioCompressFailed)
+            sem.signal()
+        }
+        while sem.wait(timeout: .now()) == .timedOut { RunLoop.main.run(until: .now + 0.01) }
+        UserDefaults.standard.setVolatileDomain([:], forName: UserDefaults.argumentDomain)
     }
 }
