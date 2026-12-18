@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="keywords" content="settings, preferences, polish, polish on this mac, polish with, general, dock, dock icon, hide dock, menu bar only, update, updates, restart now, what's new, changelog, appearance, storage, recording, websites to ignore, apps to ignore, echo cancellation, playback echo, transcription, model, language, vocabulary, backend, polish, api keys, saved, set up assistant, set up copilot, ollama install, check key">
+<meta name="keywords" content="settings, preferences, compress, compression, disk space, audio folder, external drive, polish, polish on this mac, polish with, general, dock, dock icon, hide dock, menu bar only, update, updates, restart now, what's new, changelog, appearance, storage, recording, websites to ignore, apps to ignore, echo cancellation, playback echo, transcription, model, language, vocabulary, backend, polish, api keys, saved, set up assistant, set up copilot, ollama install, check key">
 <title>Settings, page by page</title>
 <link rel="canonical" href="https://openparrot.app/help/settings.html">
 <!-- The guide's home is openparrot.app/help. GitHub Pages sends visitors there; the in-app copy stays put. -->
@@ -27,8 +27,17 @@ It's the normal macOS login item, listed in
 System Settings &rarr; General &rarr; Login Items. Turn on <strong>Hide from
 the Dock when the window is closed</strong> and Parrot lives in the menu bar
 while its window is closed; choose <strong>Open Parrot</strong> there and the
-Dock icon comes back with the window. Then appearance (follow the system, or force light or dark), where your audio
-files live on disk with a "Show in Finder" button, and the version you're
+Dock icon comes back with the window. Then appearance (follow the system, or force light or dark), and
+<strong>Storage</strong>: where your recordings live, with "Show in Finder".
+<strong>Change&hellip;</strong> picks another folder, for example on an
+external drive, and moves the recordings you have into it; <strong>Use
+Built-in Folder</strong> moves them back. If that folder can't be reached (the
+drive isn't connected), new recordings go to the built-in folder and older
+calls show "Audio not available" until it's back. <strong>Compress recordings
+after each call</strong> (on by default) shrinks each finished call to
+speech-quality audio, about 25 times smaller; transcripts and reports don't
+change. Recordings from before this was on show how much space they take, with
+<strong>Compress Now</strong>. Last comes the version you're
 running. Updates take care of themselves: "Keep Parrot up to date" downloads
 new versions in the background and installs them when you quit, never during
 a recording, and "Check Now" looks right away. When an update is ready,
