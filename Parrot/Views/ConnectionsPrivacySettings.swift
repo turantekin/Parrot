@@ -139,6 +139,9 @@ struct PrivacySettingsPage: View {
     @AppStorage(Consent.remindKey) private var remindConsent = true
     @AppStorage(Retention.audioDaysKey) private var audioDays = 0
     @AppStorage(Retention.meetingDaysKey) private var meetingDays = 0
+    @AppStorage(Retention.audioActionKey) private var audioAction = Retention.AudioAction.delete.rawValue
+    /// Bumped after choosing the archive folder, so its name redraws.
+    @State private var archiveVersion = 0
     @State private var cleanupResult: String?
 
     var body: some View {
@@ -172,14 +175,30 @@ struct PrivacySettingsPage: View {
             }
 
             SettingsCard(title: "Automatic Clean-up",
-                         blurb: "Delete old recordings on a schedule. Checked when Parrot opens and every hour.") {
-                SettingsLabeledRow(title: "Delete call audio and screen recordings",
+                         blurb: "Delete old recordings, or move them to another folder, on a schedule. Checked when Parrot opens and every hour.") {
+                SettingsLabeledRow(title: audioAction == Retention.AudioAction.archive.rawValue
+                                       ? "Move call audio and screen recordings" : "Delete call audio and screen recordings",
                                    detail: "Transcript, report and notes stay.", first: true) {
                     Picker("", selection: $audioDays) {
                         ForEach(Retention.audioChoices, id: \.self) { Text(Retention.label(days: $0)).tag($0) }
                     }
                     .labelsHidden()
                     .frame(width: 170)
+                }
+                SettingsLabeledRow(title: "Then", detail: "Moving keeps the audio, for example in a cloud folder.") {
+                    Picker("", selection: $audioAction) {
+                        Text("Delete it").tag(Retention.AudioAction.delete.rawValue)
+                        Text("Move it to a folder").tag(Retention.AudioAction.archive.rawValue)
+                    }
+                    .labelsHidden()
+                    .frame(width: 170)
+                }
+                if audioAction == Retention.AudioAction.archive.rawValue {
+                    SettingsLabeledRow(title: "Archive folder",
+                                       detail: archiveDetail) {
+                        Button(AudioStorage.archiveChosen == nil ? "Choose…" : "Change…") { chooseArchiveFolder() }
+                    }
+                    .id(archiveVersion)
                 }
                 SettingsLabeledRow(title: "Delete whole meetings", detail: "Everything, audio and screen recordings included. Can't be undone.") {
                     Picker("", selection: $meetingDays) {
@@ -191,11 +210,32 @@ struct PrivacySettingsPage: View {
                 SettingsLabeledRow(title: "Clean up now", detail: cleanupResult) {
                     Button("Clean Up") {
                         let (audio, meetings) = recordingManager.applyRetention()
-                        cleanupResult = "Removed recordings from \(audio) meeting\(audio == 1 ? "" : "s"), deleted \(meetings)."
+                        let verb = audioAction == Retention.AudioAction.archive.rawValue ? "Moving" : "Removed"
+                        cleanupResult = "\(verb) recordings from \(audio) meeting\(audio == 1 ? "" : "s"), deleted \(meetings)."
                     }
                     .disabled(audioDays == 0 && meetingDays == 0)
                 }
             }
         }
+    }
+
+    private var archiveDetail: String {
+        guard let folder = AudioStorage.archiveChosen else { return "Choose a folder first. Until then, nothing is moved or deleted." }
+        if AudioStorage.archiveFolder() == nil { return "Can't reach \(folder.lastPathComponent). Nothing is moved until it's back." }
+        return folder.path
+    }
+
+    private func chooseArchiveFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.prompt = "Choose"
+        panel.message = "Choose where Parrot moves old recordings."
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do { try AudioStorage.setArchive(url) } catch {
+            NSLog("Parrot: couldn't keep access to the archive folder: \(error.localizedDescription)")
+        }
+        archiveVersion += 1
     }
 }

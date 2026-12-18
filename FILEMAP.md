@@ -103,7 +103,7 @@ tree. Line counts are rough — they flag which files are worth reading whole.
 | `Services/ParrotLink.swift` | 45 | Open-in-Parrot links: AI apps get `openparrot.app/open#m=<id>&t=` (the site hands on to `openparrot://`), ParrotAppDelegate opens them, reopening the window if closed |
 | `Services/CloudGate.swift` | 60 | On-device-only switch: global or per-call holds; checked by every cloud path |
 | `Services/Redactor.swift` | 200 | Hide emails/phones/cards/IBANs/names from cloud AI and restore them; request/result helpers |
-| `Services/Retention.swift` | 55 | Automatic clean-up rules (audio / whole meetings after N days) |
+| `Services/Retention.swift` | 72 | Automatic clean-up rules (audio / whole meetings after N days); what happens to due audio (`AudioAction`: delete, or move to the archive folder, #160); `isArchived` keeps archived audio from being due again |
 | `Services/RecordingManager+Privacy.swift` | 100 | Consent recording, retention run, PrivacyLedger ("what left this Mac") |
 | `Services/CopilotSetupState.swift` | 91 | Settings each Copilot path writes, auto-enable when the Ollama model lands, Copilot status for Ready and Home |
 | `Services/ProviderKeyCheck.swift` | 56 | One-request Claude and Deepgram key checks |

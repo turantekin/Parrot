@@ -36,14 +36,28 @@ extension RecordingManager {
             Retention.Item(id: $0.id, date: $0.importedAt ?? $0.date,
                            hasAudio: $0.systemAudioPath.nilIfEmpty != nil || $0.micAudioPath?.nilIfEmpty != nil
                                || $0.screenVideoPath?.nilIfEmpty != nil,
-                           finished: $0.status == .done || $0.status == .failed)
+                           finished: $0.status == .done || $0.status == .failed,
+                           archived: Retention.isArchived(
+                               paths: [$0.systemAudioPath, $0.micAudioPath ?? "", $0.screenVideoPath ?? ""],
+                               archive: AudioStorage.archiveChosen))
         }
         let due = Retention.due(items, now: now, audioDays: audioDays, meetingDays: meetingDays)
         let byID = Dictionary(meetings.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         for id in due.meetings {
             if let m = byID[id], !(isRecording && currentMeeting?.id == id) { delete(m) }
         }
-        for id in due.audio {
+        if Retention.audioAction == .archive {
+            // Moving is slow (it copies): it runs on its own and is counted as
+            // it goes. With no reachable archive folder, nothing happens:
+            // never delete in its place.
+            let toArchive = due.audio.compactMap { byID[$0] }
+            if let archive = AudioStorage.archiveFolder(), !toArchive.isEmpty {
+                Task { _ = await archiveAudio(toArchive, into: archive) }
+            } else if !toArchive.isEmpty {
+                NSLog("Parrot: clean-up wants to archive \(toArchive.count) meeting(s), but the archive folder isn't reachable")
+            }
+        }
+        for id in due.audio where Retention.audioAction == .delete {
             guard let m = byID[id] else { continue }
             // The screen recording goes with the audio (same clean-up rule).
             for path in [m.systemAudioPath.nilIfEmpty, m.micAudioPath?.nilIfEmpty,

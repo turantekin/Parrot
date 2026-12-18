@@ -224,3 +224,36 @@ extension ProfileTest {
         UserDefaults.standard.setVolatileDomain([:], forName: UserDefaults.argumentDomain)
     }
 }
+
+extension ProfileTest {
+    static func testArchiveRules() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let day: TimeInterval = 86_400
+        let archived = UUID(), local = UUID(), whole = UUID()
+        let items = [
+            Retention.Item(id: archived, date: now - 40 * day, hasAudio: true, finished: true, archived: true),
+            Retention.Item(id: local, date: now - 40 * day, hasAudio: true, finished: true),
+            Retention.Item(id: whole, date: now - 400 * day, hasAudio: true, finished: true, archived: true),
+        ]
+        let due = Retention.due(items, now: now, audioDays: 30, meetingDays: 365)
+        check("archive: audio already in the archive isn't due again", !due.audio.contains(archived))
+        check("archive: old local audio is due", due.audio.contains(local))
+        check("archive: deleting whole meetings still wins", due.meetings == [whole])
+        check("archive: off does nothing",
+              Retention.due(items, now: now, audioDays: 0, meetingDays: 0) == (audio: [UUID](), meetings: [UUID]()))
+        check("archive: delete stays the default", Retention.audioAction(nil) == .delete)
+        check("archive: a stored choice is read", Retention.audioAction("archive") == .archive)
+
+        let folder = URL(fileURLWithPath: "/Volumes/Cloud/Parrot Archive", isDirectory: true)
+        check("archive: files inside the folder count as archived",
+              Retention.isArchived(paths: ["/Volumes/Cloud/Parrot Archive/system_a.caf", "",
+                                           "/Volumes/Cloud/Parrot Archive/mic_a.caf"], archive: folder))
+        check("archive: one file outside means not archived",
+              !Retention.isArchived(paths: ["/Volumes/Cloud/Parrot Archive/system_a.caf", "/old/mic_a.caf"], archive: folder))
+        check("archive: a sibling folder with the same prefix doesn't count",
+              !Retention.isArchived(paths: ["/Volumes/Cloud/Parrot Archive 2/system_a.caf"], archive: folder))
+        check("archive: no archive folder, nothing is archived",
+              !Retention.isArchived(paths: ["/Volumes/Cloud/Parrot Archive/system_a.caf"], archive: nil))
+        check("archive: no files, nothing is archived", !Retention.isArchived(paths: ["", ""], archive: folder))
+    }
+}

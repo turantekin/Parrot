@@ -156,6 +156,16 @@ extension RecordingManager {
 
     /// Moves every finished meeting's files into `folder`, one meeting at a time.
     func moveAudio(to folder: URL) async -> (moved: Int, failed: Int) {
+        await relocateAll(meetingsToMove(into: folder), into: folder, label: "Moving")
+    }
+
+    /// Clean-up's "Move it to a folder": the due meetings' audio to the archive.
+    func archiveAudio(_ meetings: [Meeting], into folder: URL) async -> (moved: Int, failed: Int) {
+        await relocateAll(meetings, into: folder, label: "Archiving")
+    }
+
+    private func relocateAll(_ meetings: [Meeting], into folder: URL, label: String) async -> (moved: Int, failed: Int) {
+        guard !isMovingAudio else { return (0, 0) }  // one batch at a time
         isMovingAudio = true
         await compressTask?.value
         defer {
@@ -163,30 +173,29 @@ extension RecordingManager {
             storageProgress = nil
             runCompression()
         }
-        let meetings = meetingsToMove(into: folder)
-        storageProgress = StorageProgress(label: "Moving", done: 0, total: meetings.count)
+        storageProgress = StorageProgress(label: label, done: 0, total: meetings.count)
         var moved = 0, failed = 0
         for meeting in meetings {
             do {
-                try await relocate(meeting, into: folder)
-                moved += 1
+                if try await relocate(meeting, into: folder) { moved += 1 }
             } catch {
                 failed += 1
                 NSLog("Parrot: couldn't move audio for a meeting: \(error.localizedDescription)")
             }
             storageProgress?.done += 1
         }
-        NSLog("Parrot: moved audio of \(moved) meeting(s) to the chosen folder, \(failed) failed")
+        NSLog("Parrot: \(label.lowercased()) audio of \(moved) meeting(s), \(failed) failed")
         return (moved, failed)
     }
 
     /// Copy (checked), point the meeting at the copies, save, then delete the
     /// originals: a crash at any step leaves a meeting that plays. A file
-    /// that's already missing keeps its path.
-    func relocate(_ meeting: Meeting, into folder: URL) async throws {
+    /// that's already missing keeps its path. True when something moved.
+    @discardableResult
+    func relocate(_ meeting: Meeting, into folder: URL) async throws -> Bool {
         let moves = AudioStorage.plannedMoves(paths: Self.filePaths(meeting), into: folder)
             .filter { FileManager.default.fileExists(atPath: $0.from) }
-        guard !moves.isEmpty else { return }
+        guard !moves.isEmpty else { return false }
         try await Task.detached(priority: .utility) {
             var copied: [String] = []
             do {
@@ -202,7 +211,7 @@ extension RecordingManager {
         // Deleted while copying: drop the copies, touch nothing else.
         guard meeting.modelContext != nil, !meeting.isDeleted else {
             moves.forEach { try? FileManager.default.removeItem(atPath: $0.to) }
-            return
+            return false
         }
         let to = Dictionary(moves.map { ($0.from, $0.to) }, uniquingKeysWith: { a, _ in a })
         if let path = to[meeting.systemAudioPath] { meeting.systemAudioPath = path }
@@ -212,5 +221,6 @@ extension RecordingManager {
         await Task.detached(priority: .utility) {
             moves.forEach { try? FileManager.default.removeItem(atPath: $0.from) }
         }.value
+        return true
     }
 }
