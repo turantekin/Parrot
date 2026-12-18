@@ -360,6 +360,13 @@ extension ProfileTest {
         check("unplugged: looking for a folder never mounts a disk",
               AudioStorage.resolveOptions.contains(.withoutMounting) && AudioStorage.resolveOptions.contains(.withSecurityScope))
 
+        let leaving = SettingsView.FolderChoice(url: nil, count: 0, bytes: 0, unreachable: "Audio")
+        check("unplugged: leaving the folder doesn't offer to move what can't move", leaving.confirm == "Change")
+        check("unplugged: it says the recordings stay on the drive",
+              leaving.message.contains("already in Audio stay there"))
+        check("folder dialog: one recording is singular",
+              SettingsView.FolderChoice(url: audio, count: 1, bytes: 10).message.contains("move 1 recording ("))
+
         // Plugged back in while Parrot is open.
         for d in [audio, archive] { try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true) }
         AudioStorage.openScopes(defaults: defaults)

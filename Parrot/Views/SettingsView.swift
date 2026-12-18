@@ -223,12 +223,18 @@ struct SettingsView: View {
         let url: URL?
         let count: Int
         let bytes: Int64
+        /// The folder being left, when it can't be reached: its recordings can't move.
+        var unreachable: String? = nil
+
+        var title: String { count > 0 ? "Move recordings?" : "Change folder?" }
+        var confirm: String { count > 0 ? "Move" : "Change" }
 
         var message: String {
             let name = url?.lastPathComponent ?? "the built-in folder"
-            guard count > 0 else { return "New recordings will be saved in \(name)." }
+            let stays = unreachable.map { " Recordings already in \($0) stay there, and play when it's connected." } ?? ""
+            guard count > 0 else { return "New recordings will be saved in \(name)." + stays }
             let size = ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
-            return "Parrot will move \(count) recordings (\(size)) to \(name). New recordings will be saved there too."
+            return "Parrot will move \(count) recording\(count == 1 ? "" : "s") (\(size)) to \(name). New recordings will be saved there too." + stays
         }
     }
 
@@ -246,7 +252,8 @@ struct SettingsView: View {
     private func confirmFolder(_ url: URL?) {
         let target = url ?? AudioStorage.builtIn()
         let (count, bytes) = recordingManager.audioToMove(into: target)
-        folderChoice = FolderChoice(url: url, count: count, bytes: bytes)
+        folderChoice = FolderChoice(url: url, count: count, bytes: bytes,
+                                    unreachable: AudioStorage.usingFallback ? AudioStorage.chosen?.lastPathComponent : nil)
     }
 
     private func applyFolder(_ choice: FolderChoice) {
@@ -342,10 +349,10 @@ struct SettingsView: View {
                 }
             }
             .task { await recordingManager.refreshUncompressedBytes() }
-            .alert("Move recordings?", isPresented: Binding(
+            .alert(folderChoice?.title ?? "", isPresented: Binding(
                 get: { folderChoice != nil }, set: { if !$0 { folderChoice = nil } }
             ), presenting: folderChoice) { choice in
-                Button("Move") { applyFolder(choice) }
+                Button(choice.confirm) { applyFolder(choice) }
                 Button("Cancel", role: .cancel) {}
             } message: { choice in
                 Text(choice.message)
