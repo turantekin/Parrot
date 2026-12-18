@@ -324,3 +324,52 @@ extension ProfileTest {
         while sem.wait(timeout: .now()) == .timedOut { RunLoop.main.run(until: .now + 0.01) }
     }
 }
+
+/// Found by running the sandboxed app with a drive unplugged (#160).
+extension ProfileTest {
+    @MainActor
+    static func testUnreachableFolders() {
+        // The real path, as the folder picker gives it (/private/var, not /var).
+        let temp = storageTempDir()
+        let dir = URL(fileURLWithPath: realpath(temp.path, nil).map { p in defer { free(p) }; return String(cString: p) } ?? temp.path,
+                      isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let suite = "parrot-storage-test-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer {
+            defaults.removePersistentDomain(forName: suite)
+            AudioStorage.openScopes(defaults: defaults)  // both folders back to nil
+        }
+        let audio = dir.appendingPathComponent("Audio", isDirectory: true)
+        let archive = dir.appendingPathComponent("Archive", isDirectory: true)
+        for d in [audio, archive] { try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true) }
+        try? AudioStorage.setFolder(audio, defaults: defaults)
+        try? AudioStorage.setArchive(archive, defaults: defaults)
+        let archived = archive.appendingPathComponent("system_a.caf").path
+
+        // Both folders vanish (drive unplugged), then Parrot launches.
+        for d in [audio, archive] { try? FileManager.default.removeItem(at: d) }
+        AudioStorage.openScopes(defaults: defaults)
+        check("unplugged: the archive is still known", AudioStorage.archiveChosen?.lastPathComponent == "Archive")
+        check("unplugged: its recordings still count as archived",
+              Retention.isArchived(paths: [archived], archive: AudioStorage.archiveChosen))
+        check("unplugged: nothing is moved into it", AudioStorage.archiveFolder() == nil)
+        check("unplugged: the chosen folder keeps its name for the note",
+              AudioStorage.chosen?.lastPathComponent == "Audio" && AudioStorage.usingFallback)
+        check("unplugged: new recordings go to the built-in folder", AudioStorage.directory() == AudioStorage.builtIn())
+        check("unplugged: looking for a folder never mounts a disk",
+              AudioStorage.resolveOptions.contains(.withoutMounting) && AudioStorage.resolveOptions.contains(.withSecurityScope))
+
+        // Plugged back in while Parrot is open.
+        for d in [audio, archive] { try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true) }
+        AudioStorage.openScopes(defaults: defaults)
+        check("plugged back in: both folders are used again",
+              !AudioStorage.usingFallback && AudioStorage.archiveFolder()?.lastPathComponent == "Archive")
+
+        // Clean-up set to delete, with the drive still unplugged.
+        check("clean-up: files on an unplugged drive are left for later",
+              !RecordingManager.canDeleteAudio(paths: ["/Volumes/NotConnected-\(suite)/a.caf", ""]))
+        check("clean-up: a file already gone from a folder that's there can be cleared",
+              RecordingManager.canDeleteAudio(paths: [dir.appendingPathComponent("gone.caf").path]))
+    }
+}

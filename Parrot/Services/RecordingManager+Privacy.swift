@@ -23,6 +23,15 @@ extension RecordingManager {
 
     // MARK: Retention
 
+    /// Every file's folder is there. On an unplugged drive nothing can be
+    /// deleted: clearing the meeting's paths would leave the files behind for
+    /// good, so clean-up tries again once it's back.
+    nonisolated static func canDeleteAudio(paths: [String]) -> Bool {
+        paths.filter { !$0.isEmpty }.allSatisfy {
+            FileManager.default.fileExists(atPath: ($0 as NSString).deletingLastPathComponent)
+        }
+    }
+
     /// Applies the retention settings once. Returns (audio removed, meetings deleted).
     @discardableResult
     func applyRetention(now: Date = .now) -> (Int, Int) {
@@ -58,7 +67,9 @@ extension RecordingManager {
             }
         }
         for id in due.audio where Retention.audioAction == .delete {
-            guard let m = byID[id] else { continue }
+            guard let m = byID[id],
+                  Self.canDeleteAudio(paths: [m.systemAudioPath, m.micAudioPath ?? "", m.screenVideoPath ?? ""])
+            else { continue }
             // The screen recording goes with the audio (same clean-up rule).
             for path in [m.systemAudioPath.nilIfEmpty, m.micAudioPath?.nilIfEmpty,
                          m.screenVideoPath?.nilIfEmpty].compactMap({ $0 }) {

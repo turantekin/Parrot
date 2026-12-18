@@ -169,6 +169,7 @@ final class RecordingManager {
         self.modelContext = modelContext
         // A chosen audio folder needs its scope open before recovery reads paths.
         AudioStorage.openScopes()
+        AudioStorage.watchDrives
         recoverInterruptedRecordings(in: modelContext)
         profileStore.seedAndMigrateIfNeeded(context: modelContext, knowledgeBase: knowledgeBase)
         // Detection needs no model to watch the mic; it declines to offer a

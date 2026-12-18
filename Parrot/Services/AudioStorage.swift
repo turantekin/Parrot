@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 
 /// Where recordings live (#160): the built-in folder in the container, or a
@@ -12,7 +13,9 @@ enum AudioStorage {
     /// connected, a file that didn't move) can still be opened later.
     static let knownKey = "audioFolderBookmarks"
 
-    /// Resolved at launch (`openScopes`) or when chosen; nil = built-in.
+    /// Set at launch (`openScopes`) or when chosen; nil = none chosen. A folder
+    /// that can't be reached is still here, by its last path: forgetting the
+    /// archive would make its recordings look unarchived to clean-up.
     nonisolated(unsafe) private static var chosenFolder: URL?
     nonisolated(unsafe) private static var archive: URL?
 
@@ -47,12 +50,31 @@ enum AudioStorage {
         return FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir) && isDir.boolValue
     }
 
-    /// Call before anything reads a stored path (launch recovery included).
+    /// Never mounts: finding a folder on an unplugged disk image or a network
+    /// drive would otherwise mount it, or ask for a password, at launch.
+    static let resolveOptions: URL.BookmarkResolutionOptions = [.withSecurityScope, .withoutMounting]
+
+    /// Call before anything reads a stored path (launch recovery included),
+    /// and again when a drive is connected.
     static func openScopes(defaults: UserDefaults = .standard) {
         _ = rememberedFolders(defaults: defaults)
-        chosenFolder = resolve(defaults.data(forKey: folderKey), key: folderKey, defaults: defaults)
-        archive = resolve(defaults.data(forKey: archiveKey), key: archiveKey, defaults: defaults)
+        chosenFolder = folder(folderKey, defaults: defaults)
+        archive = folder(archiveKey, defaults: defaults)
     }
+
+    /// The folder stored under `key`, opened if it can be reached, else just its last path.
+    private static func folder(_ key: String, defaults: UserDefaults) -> URL? {
+        guard let data = defaults.data(forKey: key) else { return nil }
+        if let url = resolve(data, key: key, defaults: defaults) { return url }
+        return URL.resourceValues(forKeys: [.pathKey], fromBookmarkData: data)?.path
+            .map { URL(fileURLWithPath: $0, isDirectory: true) }
+    }
+
+    /// Reopens the folders when a drive is connected while Parrot runs.
+    static let watchDrives: Void = {
+        _ = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didMountNotification, object: nil, queue: .main) { _ in openScopes() }
+    }()
 
     static func setFolder(_ url: URL, defaults: UserDefaults = .standard) throws {
         try save(url, key: folderKey, defaults: defaults)
@@ -93,7 +115,7 @@ enum AudioStorage {
     private static func resolve(_ data: Data?, key: String?, defaults: UserDefaults) -> URL? {
         guard let data else { return nil }
         var stale = false
-        guard let url = try? URL(resolvingBookmarkData: data, options: .withSecurityScope,
+        guard let url = try? URL(resolvingBookmarkData: data, options: resolveOptions,
                                  relativeTo: nil, bookmarkDataIsStale: &stale) else { return nil }
         _ = url.startAccessingSecurityScopedResource()
         if stale, let key { try? save(url, key: key, defaults: defaults) }

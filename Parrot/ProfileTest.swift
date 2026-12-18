@@ -99,6 +99,7 @@ enum ProfileTest {
         testMoveAndCompressMeetings()
         testArchiveRules()
         testStorageReviewFixes()
+        testUnreachableFolders()
         testPrivacyLedgerAndConsent()
         testLiveLabelStability()
         testAskRoute()
