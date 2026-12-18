@@ -67,7 +67,8 @@ extension RecordingManager {
     }
 
     private func storageItem(_ m: Meeting) -> StorageItem {
-        StorageItem(id: m.id, status: m.status, paths: [m.systemAudioPath, m.micAudioPath ?? ""],
+        StorageItem(id: m.id, status: m.status,
+                    paths: AudioStorage.localPaths([m.systemAudioPath, m.micAudioPath ?? ""], archive: AudioStorage.archiveChosen),
                     isCurrent: isRecording && currentMeeting?.id == m.id, failed: m.audioCompressFailed)
     }
 
@@ -141,8 +142,11 @@ extension RecordingManager {
         }
     }
 
+    /// A meeting's files, leaving out what's already archived: changing the
+    /// audio folder doesn't pull archived audio back out.
     private static func filePaths(_ m: Meeting) -> [String] {
-        [m.systemAudioPath, m.micAudioPath ?? "", m.screenVideoPath ?? ""]
+        AudioStorage.localPaths([m.systemAudioPath, m.micAudioPath ?? "", m.screenVideoPath ?? ""],
+                                archive: AudioStorage.archiveChosen)
     }
 
     /// For the confirmation: how many recordings and how much would move.
@@ -193,6 +197,8 @@ extension RecordingManager {
     /// that's already missing keeps its path. True when something moved.
     @discardableResult
     func relocate(_ meeting: Meeting, into folder: URL) async throws -> Bool {
+        // Deleted while the batch ran: don't read it.
+        guard meeting.modelContext != nil, !meeting.isDeleted else { return false }
         let moves = AudioStorage.plannedMoves(paths: Self.filePaths(meeting), into: folder)
             .filter { FileManager.default.fileExists(atPath: $0.from) }
         guard !moves.isEmpty else { return false }

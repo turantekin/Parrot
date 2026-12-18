@@ -1198,14 +1198,23 @@ struct MeetingDetailView: View {
     /// that isn't connected, or the file was moved by hand (#160).
     private var audioMissing: Bool {
         guard let path = meeting.systemAudioPath.nilIfEmpty else { return false }
-        return !FileManager.default.fileExists(atPath: path)
+        return !FileManager.default.fileExists(atPath: path) || audioOffloaded
+    }
+
+    /// Archived to iCloud Drive and not downloaded: opening it in the player
+    /// would freeze the window until the whole file downloads.
+    private var audioOffloaded: Bool {
+        guard let path = meeting.systemAudioPath.nilIfEmpty else { return false }
+        return AudioStorage.isOffloaded(URL(fileURLWithPath: path))
     }
 
     private var missingAudioNote: some View {
         HStack(spacing: 8) {
             Image(systemName: "waveform.slash")
                 .foregroundStyle(Theme.Colors.ink2)
-            Text("Audio not available. It may be on a drive that isn't connected.")
+            Text(audioOffloaded
+                 ? "The audio is downloading from iCloud. Open this meeting again in a moment."
+                 : "Audio not available. It may be on a drive that isn't connected.")
                 .font(Theme.Typography.secondary)
                 .foregroundStyle(Theme.Colors.ink2)
             Spacer()
@@ -1217,9 +1226,16 @@ struct MeetingDetailView: View {
         }
         .padding(.horizontal, Theme.Metrics.pad)
         .padding(.vertical, 8)
+        .task(id: meeting.id) {
+            for path in [meeting.systemAudioPath.nilIfEmpty, meeting.micAudioPath?.nilIfEmpty].compactMap({ $0 })
+            where AudioStorage.isOffloaded(URL(fileURLWithPath: path)) {
+                try? FileManager.default.startDownloadingUbiquitousItem(at: URL(fileURLWithPath: path))
+            }
+        }
     }
 
     private func prepareAudioPlayer() {
+        guard !audioMissing else { return }
         // Two separate tracks were recorded: system audio ("Them") and the mic
         // ("Me"). Load both so playback contains the full conversation, not just
         // the other side.

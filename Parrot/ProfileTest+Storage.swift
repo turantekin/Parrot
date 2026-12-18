@@ -257,3 +257,70 @@ extension ProfileTest {
         check("archive: no files, nothing is archived", !Retention.isArchived(paths: ["", ""], archive: folder))
     }
 }
+
+/// Findings from the branch review (#160).
+extension ProfileTest {
+    @MainActor
+    static func testStorageReviewFixes() {
+        let dir = storageTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let a = dir.appendingPathComponent("A", isDirectory: true), b = dir.appendingPathComponent("B", isDirectory: true)
+        for d in [a, b] { try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true) }
+
+        // 1. Leaving a folder must not lose access to recordings still in it.
+        let suite = "parrot-storage-test-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        try? AudioStorage.setFolder(a, defaults: defaults)
+        try? AudioStorage.setFolder(b, defaults: defaults)
+        AudioStorage.clearFolder(defaults: defaults)
+        let known = Set(AudioStorage.rememberedFolders(defaults: defaults).map(\.standardizedFileURL.path))
+        check("review: a folder you leave is still opened at launch",
+              known.contains(a.standardizedFileURL.path) && known.contains(b.standardizedFileURL.path))
+        check("review: leaving the folder goes back to built-in", AudioStorage.chosen == nil)
+
+        // 2 + 3. Archived audio stays out of folder moves and compression.
+        let archive = dir.appendingPathComponent("Archive", isDirectory: true)
+        let paths = [archive.appendingPathComponent("system_old.caf").path, "/old/mic_new.caf", ""]
+        check("review: archived files are left out of moves and compression",
+              AudioStorage.localPaths(paths, archive: archive) == ["/old/mic_new.caf", ""])
+        check("review: with no archive, every path counts", AudioStorage.localPaths(paths, archive: nil) == paths)
+
+        // 5. An imported WAV keeps being a WAV.
+        let wav = dir.appendingPathComponent("import_x.wav")
+        if let f = try? AVAudioFile(forWriting: wav, settings: [
+            AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 16000, AVNumberOfChannelsKey: 1,
+            AVLinearPCMBitDepthKey: 16, AVLinearPCMIsFloatKey: false,
+        ]), let buffer = AVAudioPCMBuffer(pcmFormat: f.processingFormat, frameCapacity: 1600) {
+            buffer.frameLength = 1600
+            try? f.write(from: buffer)
+        }
+        check("review: an imported WAV isn't rewritten as Opus", !AudioCompressor.needsCompression(wav))
+
+        // 4. A meeting deleted while a batch is running is skipped, not read.
+        let schema = Schema([Meeting.self, TranscriptSegment.self, CallInsight.self, CallProfile.self, SpeakerProfile.self])
+        guard let container = try? ModelContainer(
+            for: schema, configurations: [ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)]
+        ) else { check("review: container", false); return }
+        let context = container.mainContext
+        let rm = RecordingManager(memory: MeetingMemory(directory: nil), chats: AskChatStore(directory: nil))
+        rm.attachForHarness(modelContext: context)
+        let src = dir.appendingPathComponent("system_del.caf")
+        FileManager.default.createFile(atPath: src.path, contents: Data([1, 2, 3]))
+        let gone = Meeting(title: "Deleted mid-batch", systemAudioPath: src.path)
+        gone.status = .done
+        context.insert(gone)
+        try? context.save()
+        context.delete(gone)
+        try? context.save()
+        let sem = DispatchSemaphore(value: 0)
+        Task { @MainActor in
+            let moved = (try? await rm.relocate(gone, into: b)) ?? true
+            check("review: a deleted meeting is skipped", moved == false
+                  && FileManager.default.fileExists(atPath: src.path)
+                  && !FileManager.default.fileExists(atPath: b.appendingPathComponent("system_del.caf").path))
+            sem.signal()
+        }
+        while sem.wait(timeout: .now()) == .timedOut { RunLoop.main.run(until: .now + 0.01) }
+    }
+}

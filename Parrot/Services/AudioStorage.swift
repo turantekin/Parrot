@@ -7,6 +7,10 @@ import Foundation
 enum AudioStorage {
     static let folderKey = "audioFolderBookmark"
     static let archiveKey = "audioArchiveBookmark"
+    /// Every folder ever chosen (audio or archive), by path. Leaving a folder
+    /// keeps its bookmark: meetings that stayed there (a drive that wasn't
+    /// connected, a file that didn't move) can still be opened later.
+    static let knownKey = "audioFolderBookmarks"
 
     /// Resolved at launch (`openScopes`) or when chosen; nil = built-in.
     nonisolated(unsafe) private static var chosenFolder: URL?
@@ -44,48 +48,70 @@ enum AudioStorage {
     }
 
     /// Call before anything reads a stored path (launch recovery included).
-    static func openScopes() {
-        chosenFolder = resolve(folderKey)
-        archive = resolve(archiveKey)
+    static func openScopes(defaults: UserDefaults = .standard) {
+        _ = rememberedFolders(defaults: defaults)
+        chosenFolder = resolve(defaults.data(forKey: folderKey), key: folderKey, defaults: defaults)
+        archive = resolve(defaults.data(forKey: archiveKey), key: archiveKey, defaults: defaults)
     }
 
-    static func setFolder(_ url: URL) throws {
-        try save(url, key: folderKey)
+    static func setFolder(_ url: URL, defaults: UserDefaults = .standard) throws {
+        try save(url, key: folderKey, defaults: defaults)
         chosenFolder = url
         _ = url.startAccessingSecurityScopedResource()
     }
 
-    static func clearFolder() {
-        UserDefaults.standard.removeObject(forKey: folderKey)
+    /// Back to the built-in folder. The old folder's bookmark stays known.
+    static func clearFolder(defaults: UserDefaults = .standard) {
+        defaults.removeObject(forKey: folderKey)
         chosenFolder = nil
     }
 
-    static func setArchive(_ url: URL) throws {
-        try save(url, key: archiveKey)
+    static func setArchive(_ url: URL, defaults: UserDefaults = .standard) throws {
+        try save(url, key: archiveKey, defaults: defaults)
         archive = url
         _ = url.startAccessingSecurityScopedResource()
     }
 
-    static func clearArchive() {
-        UserDefaults.standard.removeObject(forKey: archiveKey)
-        archive = nil
+    /// Opens every folder Parrot was ever given, and returns them.
+    // ponytail: bookmarks are never pruned (a few hundred bytes each); prune
+    // when a folder no meeting uses anymore becomes a real list.
+    static func rememberedFolders(defaults: UserDefaults = .standard) -> [URL] {
+        let known = defaults.dictionary(forKey: knownKey) as? [String: Data] ?? [:]
+        return known.values.compactMap { resolve($0, key: nil, defaults: defaults) }
     }
 
-    private static func save(_ url: URL, key: String) throws {
+    private static func save(_ url: URL, key: String, defaults: UserDefaults) throws {
         let data = try url.bookmarkData(options: .withSecurityScope, includingResourceValuesForKeys: nil, relativeTo: nil)
-        UserDefaults.standard.set(data, forKey: key)
+        defaults.set(data, forKey: key)
+        var known = defaults.dictionary(forKey: knownKey) as? [String: Data] ?? [:]
+        known[url.standardizedFileURL.path] = data
+        defaults.set(known, forKey: knownKey)
     }
 
     // ponytail: scope opened once and never stopped; the folder is in use for
     // the app's whole life (recording, playback, clean-up).
-    private static func resolve(_ key: String) -> URL? {
-        guard let data = UserDefaults.standard.data(forKey: key) else { return nil }
+    private static func resolve(_ data: Data?, key: String?, defaults: UserDefaults) -> URL? {
+        guard let data else { return nil }
         var stale = false
         guard let url = try? URL(resolvingBookmarkData: data, options: .withSecurityScope,
                                  relativeTo: nil, bookmarkDataIsStale: &stale) else { return nil }
         _ = url.startAccessingSecurityScopedResource()
-        if stale { try? save(url, key: key) }
+        if stale, let key { try? save(url, key: key, defaults: defaults) }
         return url
+    }
+
+    /// In iCloud Drive and not downloaded: opening it would download it all.
+    static func isOffloaded(_ url: URL) -> Bool {
+        guard let values = try? url.resourceValues(forKeys: [.isUbiquitousItemKey, .ubiquitousItemDownloadingStatusKey]),
+              values.isUbiquitousItem == true else { return false }
+        return values.ubiquitousItemDownloadingStatus != .current
+    }
+
+    /// The paths that aren't in the archive folder: archived audio stays out
+    /// of folder moves and compression (an iCloud archive may have offloaded
+    /// it, and reading it would download it all).
+    static func localPaths(_ paths: [String], archive: URL?) -> [String] {
+        paths.filter { $0.isEmpty || !Retention.isArchived(paths: [$0], archive: archive) }
     }
 
     // MARK: Moving

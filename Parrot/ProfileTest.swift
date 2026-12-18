@@ -98,6 +98,7 @@ enum ProfileTest {
         testAudioFolder()
         testMoveAndCompressMeetings()
         testArchiveRules()
+        testStorageReviewFixes()
         testPrivacyLedgerAndConsent()
         testLiveLabelStability()
         testAskRoute()

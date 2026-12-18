@@ -21,9 +21,12 @@ enum AudioCompressor {
          AVEncoderBitRateKey: 24_000 * Int(source.channelCount)]
     }
 
-    /// Only uncompressed tracks: imports (m4a, mp3) and files done before are left alone.
+    /// Only uncompressed .caf tracks: imports (m4a, mp3, wav keep their own
+    /// format and name), files done before, and files iCloud has offloaded
+    /// (reading one would download it) are left alone.
     static func needsCompression(_ url: URL) -> Bool {
-        guard FileManager.default.fileExists(atPath: url.path),
+        guard url.pathExtension.lowercased() == "caf",
+              FileManager.default.fileExists(atPath: url.path), !AudioStorage.isOffloaded(url),
               let file = try? AVAudioFile(forReading: url),
               let id = file.fileFormat.settings[AVFormatIDKey] as? NSNumber
         else { return false }
