@@ -58,6 +58,8 @@ enum AudioCompressor {
                 }
             }
             try verify(temp, sourceFrames: sourceFrames)
+            // Deleted meanwhile (clean-up, Delete): don't bring it back.
+            guard fm.fileExists(atPath: url.path) else { throw CompressError.verifyFailed("original gone") }
             let before = (try? fm.attributesOfItem(atPath: url.path)[.size] as? Int64) ?? 0
             let after = (try? fm.attributesOfItem(atPath: temp.path)[.size] as? Int64) ?? 0
             _ = try fm.replaceItemAt(url, withItemAt: temp)

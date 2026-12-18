@@ -1,0 +1,129 @@
+import Foundation
+import SwiftData
+
+/// Audio storage (#160): compress finished calls in place.
+extension RecordingManager {
+    static let compressKey = "compressAudioAfterCall"
+
+    struct StorageProgress: Equatable {
+        var label: String
+        var done: Int
+        var total: Int
+    }
+
+    struct CompressJob: Equatable {
+        let meetingID: UUID
+        let path: String
+    }
+
+    /// What the selection rule needs to know about a meeting.
+    struct StorageItem {
+        let id: UUID
+        let status: MeetingStatus
+        let paths: [String]
+        let isCurrent: Bool
+        let failed: Bool
+    }
+
+    static var compressAfterCallOn: Bool {
+        UserDefaults.standard.object(forKey: compressKey) as? Bool ?? true
+    }
+
+    /// Finished meetings only (a salvaged `.failed` call too), never the call
+    /// being recorded, never one whose compression failed its check before.
+    /// Whether a file is still uncompressed is checked when it's its turn.
+    nonisolated static func tracksToCompress(_ items: [StorageItem]) -> [CompressJob] {
+        items.flatMap { item -> [CompressJob] in
+            guard item.status == .done || item.status == .failed, !item.isCurrent, !item.failed else { return [] }
+            return item.paths.filter { !$0.isEmpty }.map { CompressJob(meetingID: item.id, path: $0) }
+        }
+    }
+
+    /// After a call is saved, when the setting is on (it is by default).
+    func compressAfterCall(_ meeting: Meeting) {
+        guard Self.compressAfterCallOn else { return }
+        enqueueCompression(for: [meeting], showProgress: false)
+    }
+
+    /// Settings → Storage → Compress Now: every older recording.
+    func compressExisting() {
+        guard let modelContext else { return }
+        let meetings = (try? modelContext.fetch(FetchDescriptor<Meeting>())) ?? []
+        enqueueCompression(for: meetings, showProgress: true)
+    }
+
+    /// Sums what's still uncompressed, for the Storage settings.
+    func refreshUncompressedBytes() async {
+        guard let modelContext else { return }
+        let meetings = (try? modelContext.fetch(FetchDescriptor<Meeting>())) ?? []
+        let paths = Self.tracksToCompress(meetings.map(storageItem)).map(\.path)
+        uncompressedBytes = await Task.detached(priority: .utility) {
+            paths.reduce(Int64(0)) { sum, path in
+                guard AudioCompressor.needsCompression(URL(fileURLWithPath: path)) else { return sum }
+                let size = (try? FileManager.default.attributesOfItem(atPath: path)[.size] as? Int64) ?? 0
+                return sum + size
+            }
+        }.value
+    }
+
+    private func storageItem(_ m: Meeting) -> StorageItem {
+        StorageItem(id: m.id, status: m.status, paths: [m.systemAudioPath, m.micAudioPath ?? ""],
+                    isCurrent: isRecording && currentMeeting?.id == m.id, failed: m.audioCompressFailed)
+    }
+
+    private func enqueueCompression(for meetings: [Meeting], showProgress: Bool) {
+        let queued = Set(compressQueue.map(\.path))
+        let jobs = Self.tracksToCompress(meetings.map(storageItem)).filter { !queued.contains($0.path) }
+        guard !jobs.isEmpty else { return }
+        compressQueue += jobs
+        if showProgress {
+            storageProgress = StorageProgress(label: "Compressing", done: 0, total: compressQueue.count)
+        }
+        runCompression()
+    }
+
+    /// One file at a time, off the main thread. Never during a call (it would
+    /// compete with live transcription): a batch stops at the next file and
+    /// carries on after the next call is saved.
+    private func runCompression() {
+        guard compressTask == nil else { return }
+        compressTask = Task { [weak self] in
+            var saved: Int64 = 0
+            var count = 0
+            while let self, !self.compressQueue.isEmpty, !self.isRecording {
+                let job = self.compressQueue.removeFirst()
+                let result = await Task.detached(priority: .utility) { () -> Result<AudioCompressor.Saved?, Error> in
+                    let url = URL(fileURLWithPath: job.path)
+                    guard AudioCompressor.needsCompression(url) else { return .success(nil) }
+                    return Result { try AudioCompressor.compress(url) }
+                }.value
+                switch result {
+                case .success(let s?):
+                    saved += s.before - s.after
+                    count += 1
+                case .success(nil):
+                    break
+                case .failure(let error):
+                    NSLog("Parrot: compression skipped \((job.path as NSString).lastPathComponent): \(error)")
+                    self.markCompressFailed(job.meetingID)
+                }
+                self.storageProgress?.done += 1
+            }
+            guard let self else { return }
+            self.compressTask = nil
+            self.storageProgress = nil
+            if count > 0 {
+                NSLog("Parrot: compressed \(count) track(s), saved \(ByteCountFormatter.string(fromByteCount: saved, countStyle: .file))")
+                await self.refreshUncompressedBytes()
+            }
+        }
+    }
+
+    private func markCompressFailed(_ id: UUID) {
+        guard let modelContext,
+              let meeting = try? modelContext.fetch(FetchDescriptor<Meeting>(predicate: #Predicate { $0.id == id })).first
+        else { return }
+        meeting.audioCompressFailed = true
+        try? modelContext.save()
+    }
+}

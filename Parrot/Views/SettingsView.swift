@@ -53,6 +53,7 @@ struct SettingsView: View {
     @Environment(RecordingManager.self) private var recordingManager
     @AppStorage("whisperModel") private var selectedModel = "base"
     @AppStorage("appearance") private var appearance = Appearance.system
+    @AppStorage(RecordingManager.compressKey) private var compressAudio = true
     @AppStorage(ParrotAppDelegate.hideDockKey) private var hideDock = false
     @AppStorage("copilotEnabled") private var copilotEnabled = false
     @AppStorage(LiveNudgeSession.defaultsKey) private var liveNudges = true
@@ -259,7 +260,27 @@ struct SettingsView: View {
                         }
                     }
                 }
+                SettingsToggleRow(
+                    title: "Compress recordings after each call",
+                    detail: "Speech-quality audio, about 25 times smaller. Transcripts are not affected.",
+                    isOn: $compressAudio
+                )
+                if let progress = recordingManager.storageProgress {
+                    SettingsLabeledRow(title: "\(progress.label) \(min(progress.done + 1, progress.total)) of \(progress.total)…") {
+                        ProgressView(value: Double(progress.done), total: Double(max(progress.total, 1)))
+                            .frame(width: 120)
+                    }
+                } else if recordingManager.uncompressedBytes > 0 {
+                    SettingsLabeledRow(
+                        title: "Older recordings",
+                        detail: "\(ByteCountFormatter.string(fromByteCount: recordingManager.uncompressedBytes, countStyle: .file)) are not compressed yet."
+                    ) {
+                        Button("Compress Now") { recordingManager.compressExisting() }
+                            .disabled(recordingManager.isRecording)
+                    }
+                }
             }
+            .task { await recordingManager.refreshUncompressedBytes() }
 
             SettingsCard(title: "About") {
                 SettingsLabeledRow(title: "Version", first: true) {

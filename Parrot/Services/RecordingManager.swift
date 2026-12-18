@@ -107,6 +107,14 @@ final class RecordingManager {
 
     /// Non-nil while a file import runs — drives the import banner in the UI.
     private(set) var importProgress: ImportProgress?
+    /// Audio storage (#160), see RecordingManager+Storage: progress of
+    /// Compress Now (later: moving recordings), nil when idle.
+    var storageProgress: StorageProgress?
+    /// Bytes still uncompressed in finished meetings; refreshed when the
+    /// Storage settings open and after a batch.
+    var uncompressedBytes: Int64 = 0
+    @ObservationIgnored var compressQueue: [CompressJob] = []
+    @ObservationIgnored var compressTask: Task<Void, Never>?
     /// Report rewrites running (or just failed), by meeting id. Here, not in
     /// the sheet, so "Keep working" can close the sheet; see startRewrite.
     var rewrites: [UUID: RewriteRun] = [:]

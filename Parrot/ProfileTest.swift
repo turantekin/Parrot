@@ -94,6 +94,7 @@ enum ProfileTest {
         testRetention()
         testScreenRecorder()
         testAudioCompressor()
+        testCompressSelection()
         testPrivacyLedgerAndConsent()
         testLiveLabelStability()
         testAskRoute()

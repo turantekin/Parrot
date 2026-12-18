@@ -10,6 +10,7 @@ extension RecordingManager {
     func meetingFinished(_ meeting: Meeting) async {
         await memory.index(meeting)
         await afterCallActions(meeting)
+        compressAfterCall(meeting)
     }
 
     /// Indexes finished meetings the memory hasn't seen (or that changed).

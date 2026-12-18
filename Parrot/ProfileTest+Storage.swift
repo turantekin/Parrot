@@ -87,3 +87,24 @@ extension ProfileTest {
         check("compress: an open reader finishes on the old file", framesRead == 1_920_000)
     }
 }
+
+extension ProfileTest {
+    @MainActor
+    static func testCompressSelection() {
+        typealias S = RecordingManager.StorageItem
+        let id = UUID()
+        func item(_ status: MeetingStatus, _ paths: [String], current: Bool = false, failed: Bool = false) -> S {
+            S(id: id, status: status, paths: paths, isCurrent: current, failed: failed)
+        }
+        let pick = RecordingManager.tracksToCompress
+        check("compress pick: still processing is skipped", pick([item(.processing, ["/a.caf"])]).isEmpty)
+        check("compress pick: still recording is skipped", pick([item(.recording, ["/a.caf"])]).isEmpty)
+        check("compress pick: the current recording is skipped", pick([item(.done, ["/a.caf"], current: true)]).isEmpty)
+        check("compress pick: a meeting that failed before is skipped", pick([item(.done, ["/a.caf"], failed: true)]).isEmpty)
+        check("compress pick: empty paths are skipped", pick([item(.done, ["", ""])]).isEmpty)
+        let both = pick([item(.done, ["/system.caf", "/mic.caf"])])
+        check("compress pick: a done meeting gives both tracks, in order",
+              both.map(\.path) == ["/system.caf", "/mic.caf"] && both.allSatisfy { $0.meetingID == id })
+        check("compress pick: a failed call (salvaged) is compressed too", pick([item(.failed, ["/a.caf"])]).count == 1)
+    }
+}

@@ -88,6 +88,10 @@ final class Meeting {
     /// Lines removed, summed over every trim on this meeting.
     var truncatedLineCount: Int = 0
 
+    /// Compressing this meeting's audio failed its check once (#160): the
+    /// original was kept, and it isn't tried again. Defaulted → old rows migrate.
+    var audioCompressFailed: Bool = false
+
     /// Moments the user marked (JSON [Bookmark]); see `bookmarks`.
     /// Defaulted → old rows migrate.
     var bookmarksData: Data? = nil
