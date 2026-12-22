@@ -4665,14 +4665,24 @@ enum ProfileTest {
         try? FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
         try? Data([0xFF, 0xF3, 0x48, 0xC4]).write(to: opened[2])
         try? FileManager.default.setAttributes([.modificationDate: recorded], ofItemAtPath: opened[2].path)
-        let staged = ParrotAppDelegate.stageOpenedAudio(opened[2])
-        defer { staged.map { try? FileManager.default.removeItem(at: $0.deletingLastPathComponent()) } }
+        let queue = tmp.appendingPathComponent("queue")
+        let staged = ParrotAppDelegate.stageOpenedAudio(opened[2], in: queue)
         check("open: the staged copy keeps the name (title) and modification date (meeting date)",
               staged?.lastPathComponent == "20261127181102.mp3"
               && staged.flatMap { try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate } == recorded
               && staged.flatMap { try? Data(contentsOf: $0) } == Data([0xFF, 0xF3, 0x48, 0xC4]))
         check("open: a file that can't be read is skipped, not staged",
-              ParrotAppDelegate.stageOpenedAudio(tmp.appendingPathComponent("missing.mp3")) == nil)
+              ParrotAppDelegate.stageOpenedAudio(tmp.appendingPathComponent("missing.mp3"), in: queue) == nil)
+        // Quit with files still waiting: the next launch finds the copies again.
+        try? Data([0xFF]).write(to: opened[4])
+        let second = ParrotAppDelegate.stageOpenedAudio(opened[4], in: queue)
+        check("open: files not imported before a quit are found again, oldest first",
+              ParrotAppDelegate.stagedAudio(in: queue).map(\.lastPathComponent) == ["20261127181102.mp3", "Standup.m4a"])
+        staged.map { try? FileManager.default.removeItem(at: $0.deletingLastPathComponent()) }
+        check("open: an imported file is not found again",
+              ParrotAppDelegate.stagedAudio(in: queue).map(\.lastPathComponent) == [second?.lastPathComponent])
+        check("open: nothing waiting, nothing found",
+              ParrotAppDelegate.stagedAudio(in: tmp.appendingPathComponent("no-queue")).isEmpty)
         check("import: two imports in the same second get their own file",
               RecordingManager.importDestination(ext: "mp3") != RecordingManager.importDestination(ext: "mp3")
               && RecordingManager.importDestination(ext: "mp3").pathExtension == "mp3")

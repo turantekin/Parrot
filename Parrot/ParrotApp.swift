@@ -149,8 +149,9 @@ final class ParrotAppDelegate: NSObject, NSApplicationDelegate {
     private var pendingLink: AppSession.Jump?
     /// .parrotprofile files opened before the window was up.
     private var pendingProfiles: [PendingProfile] = []
-    /// Audio files opened before the window was up (sandbox copies).
-    private var pendingAudio: [URL] = []
+    /// Audio files opened before the window was up (sandbox copies), after
+    /// the ones the last session quit without importing.
+    private var pendingAudio = ParrotAppDelegate.stagedAudio()
 
     /// openparrot:// links (ParrotLink), e.g. a time Claude cited: the same
     /// jump as an Ask Parrot chip. Here, not SwiftUI's onOpenURL, which drops
@@ -162,7 +163,7 @@ final class ParrotAppDelegate: NSObject, NSApplicationDelegate {
         deliverProfiles()
         // Audio opened with Parrot (Finder's Open With, `open -a Parrot`):
         // copy it in now, while the sandbox lets us read it, import it later.
-        pendingAudio += urls.filter(\.isImportableAudio).compactMap(Self.stageOpenedAudio)
+        pendingAudio += urls.filter(\.isImportableAudio).compactMap { Self.stageOpenedAudio($0) }
         deliverAudio()
         guard let link = urls.lazy.compactMap(ParrotLink.parse).first else { return }
         pendingLink = AppSession.Jump(meetingID: link.id, time: link.time)
@@ -196,34 +197,63 @@ final class ParrotAppDelegate: NSObject, NSApplicationDelegate {
 
     private func deliverAudio() {
         guard let session = appSession, !pendingAudio.isEmpty else { return }
+        defer {
+            session.openedAudio += pendingAudio
+            pendingAudio = []
+        }
+        // Left over from the last session: started at login, Parrot still
+        // stays in the menu bar and imports them once the window opens.
+        guard !Self.launchedAtLogin else { return }
         Self.showInDock()
         if ParrotApp.mainWindow == nil {
             openMainWindow?(id: ParrotApp.mainWindowID)
         }
         NSApp.activate()
-        session.openedAudio += pendingAudio
-        pendingAudio = []
+    }
+
+    /// Where opened audio waits for its import. Not the temporary folder: the
+    /// queue is in memory, so after a quit these copies are all that's left.
+    nonisolated static var openedAudioFolder: URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Parrot/OpenedAudio", isDirectory: true)
+    }
+
+    /// Staged files not imported yet, oldest first.
+    nonisolated static func stagedAudio(in folder: URL = openedAudioFolder) -> [URL] {
+        let fm = FileManager.default
+        func created(_ dir: URL) -> Date {
+            (try? dir.resourceValues(forKeys: [.creationDateKey]))?.creationDate ?? .distantPast
+        }
+        let dirs = (try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.creationDateKey])) ?? []
+        return dirs.sorted { created($0) < created($1) }.flatMap { dir in
+            ((try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? []).filter(\.isImportableAudio)
+        }
     }
 
     /// Copies an opened audio file into a staging folder inside the container,
     /// keeping its name (the meeting's title) and modification date (the
     /// meeting's date). The import copies it again into app storage; the
     /// staged copy is removed once the import has started.
-    nonisolated static func stageOpenedAudio(_ url: URL) -> URL? {
+    nonisolated static func stageOpenedAudio(_ url: URL, in folder: URL = openedAudioFolder) -> URL? {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        let dir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("OpenedAudio", isDirectory: true)
-            .appendingPathComponent(UUID().uuidString, isDirectory: true)
-        let dest = dir.appendingPathComponent(url.lastPathComponent)
+        // Copied aside, then moved in whole: a quit halfway through never
+        // leaves half a recording to import at the next launch.
+        let name = UUID().uuidString
+        let partial = FileManager.default.temporaryDirectory.appendingPathComponent(name, isDirectory: true)
+        let dir = folder.appendingPathComponent(name, isDirectory: true)
         do {
-            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-            try FileManager.default.copyItem(at: url, to: dest)
+            try FileManager.default.createDirectory(at: partial, withIntermediateDirectories: true)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let copy = partial.appendingPathComponent(url.lastPathComponent)
+            try FileManager.default.copyItem(at: url, to: copy)
             if let date = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate {
-                try? FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: dest.path)
+                try? FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: copy.path)
             }
-            return dest
+            try FileManager.default.moveItem(at: partial, to: dir)
+            return dir.appendingPathComponent(url.lastPathComponent)
         } catch {
+            try? FileManager.default.removeItem(at: partial)
             NSLog("Parrot: could not stage opened audio — \(error.localizedDescription)")
             return nil
         }
