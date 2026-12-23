@@ -188,11 +188,21 @@ final class RecordingManager {
     ///
     /// Runs at launch, off WhisperKit (transcript exists, diarization is energy-based,
     /// the report is a cloud call), so it needn't wait for the model.
-    private func recoverInterruptedRecordings(in context: ModelContext) {
-        guard let meetings = try? context.fetch(FetchDescriptor<Meeting>()) else { return }
+    ///
+    /// An import saves its lines only at the end, so one cut short has none; but its
+    /// audio is whole, in app storage. Those wait for the model and start over, once:
+    /// a file that brings Parrot down must not do it at every launch. After that it
+    /// fails, and Transcribe Again on the meeting is the way back.
+    func recoverInterruptedRecordings(in context: ModelContext) {
+        let byImport = FetchDescriptor<Meeting>(sortBy: [SortDescriptor(\.importedAt)])
+        guard let meetings = try? context.fetch(byImport) else { return }
         var changed = false
         for meeting in meetings where meeting.status == .recording || meeting.status == .processing {
-            if meeting.segments.isEmpty {
+            if meeting.segments.isEmpty, canTranscribeAgain(meeting), !meeting.wasRecovered {
+                meeting.wasRecovered = true
+                meeting.status = .processing
+                interruptedImports.append(meeting.id)
+            } else if meeting.segments.isEmpty {
                 // Nothing was captured — the audio was never finalized and there's no
                 // transcript to keep. Fail it, as before.
                 meeting.status = .failed
@@ -317,6 +327,9 @@ final class RecordingManager {
     }
 
     // MARK: - Detected calls
+
+    /// Imports the last session was still transcribing when it quit.
+    private(set) var interruptedImports: [UUID] = []
 
     /// Starting, stopping or importing: not the moment to offer a recording.
     var isBusy: Bool { isStarting || isStopping || importProgress != nil }
@@ -876,10 +889,41 @@ final class RecordingManager {
         modelContext.insert(meeting)
         try? modelContext.save()
 
-        importProgress = ImportProgress(fileName: name, phase: .transcribing)
-        let ref = meeting
-        Task { await runImport(meeting: ref, audioURL: dest) }
+        startImport(of: meeting, audioURL: dest)
         return meeting
+    }
+
+    private func startImport(of meeting: Meeting, audioURL: URL) {
+        importProgress = ImportProgress(fileName: meeting.title, phase: .transcribing)
+        Task { await runImport(meeting: meeting, audioURL: audioURL) }
+    }
+
+    /// An imported file with no transcript, whose audio is still in app storage.
+    func canTranscribeAgain(_ meeting: Meeting) -> Bool {
+        meeting.importedAt != nil && meeting.segments.isEmpty
+            && !meeting.systemAudioPath.isEmpty
+            && FileManager.default.fileExists(atPath: meeting.systemAudioPath)
+    }
+
+    /// Transcribe Again on an import that failed or was cut short: the whole
+    /// file from the start, on-device like the first time.
+    func transcribeAgain(_ meeting: Meeting) {
+        guard canImport, canTranscribeAgain(meeting) else { return }
+        meeting.status = .processing
+        meeting.errorMessage = nil
+        try? modelContext?.save()
+        startImport(of: meeting, audioURL: URL(fileURLWithPath: meeting.systemAudioPath))
+    }
+
+    /// Starts the next import the last session left unfinished, if WhisperKit
+    /// is free. Looked up by id: it may have been deleted while it waited.
+    func resumeInterruptedImport() {
+        while canImport, !interruptedImports.isEmpty {
+            let id = interruptedImports.removeFirst()
+            guard let meeting = try? modelContext?.fetch(
+                FetchDescriptor<Meeting>(predicate: #Predicate { $0.id == id })).first else { continue }
+            transcribeAgain(meeting)
+        }
     }
 
     private func runImport(meeting: Meeting, audioURL: URL) async {

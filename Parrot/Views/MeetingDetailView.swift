@@ -79,7 +79,8 @@ struct MeetingDetailView: View {
             meetingHeader
                 .layoutPriority(1)
 
-            if meeting.wasRecovered { recoveredBanner }
+            // An import starts over from the whole file: nothing is missing.
+            if meeting.wasRecovered, meeting.importedAt == nil { recoveredBanner }
 
             Divider()
 
@@ -551,7 +552,7 @@ struct MeetingDetailView: View {
         default:
             // A recovered call is otherwise `.done`; flag it so it doesn't read as
             // a clean recording.
-            if meeting.wasRecovered {
+            if meeting.wasRecovered, meeting.importedAt == nil {
                 Label("Recovered", systemImage: "arrow.clockwise.circle")
                     .foregroundStyle(Theme.Colors.ink2)
             } else {
@@ -622,6 +623,13 @@ struct MeetingDetailView: View {
                             // Say why, not just that it failed.
                             let reason = meeting.status == .failed ? meeting.errorMessage : nil
                             emptyTabState(reason ?? "No report yet. Write one now, or turn on the Assistant to get one after every call.")
+                            if meeting.status == .failed, recordingManager.canTranscribeAgain(meeting) {
+                                Button("Transcribe Again") { recordingManager.transcribeAgain(meeting) }
+                                    .buttonStyle(.borderedProminent)
+                                    .disabled(!recordingManager.canImport)
+                                    .help("Transcribe the whole file again, on this Mac")
+                                    .frame(maxWidth: .infinity)
+                            }
                             if !meeting.segments.isEmpty {
                                 Button("Write report") {
                                     runAction {
