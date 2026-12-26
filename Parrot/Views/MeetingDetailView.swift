@@ -1203,10 +1203,9 @@ struct MeetingDetailView: View {
     }
 
     /// Archived to iCloud Drive and not downloaded: opening it in the player
-    /// would freeze the window until the whole file downloads.
+    /// would freeze the window until the whole file downloads. Either track.
     private var audioOffloaded: Bool {
-        guard let path = meeting.systemAudioPath.nilIfEmpty else { return false }
-        return AudioStorage.isOffloaded(URL(fileURLWithPath: path))
+        AudioStorage.anyOffloaded([meeting.systemAudioPath, meeting.micAudioPath])
     }
 
     private var missingAudioNote: some View {

@@ -100,6 +100,7 @@ enum ProfileTest {
         testArchiveRules()
         testStorageReviewFixes()
         testUnreachableFolders()
+        testCopyAndOffloadGuards()
         testPrivacyLedgerAndConsent()
         testLiveLabelStability()
         testAskRoute()

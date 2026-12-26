@@ -380,3 +380,27 @@ extension ProfileTest {
               RecordingManager.canDeleteAudio(paths: [dir.appendingPathComponent("gone.caf").path]))
     }
 }
+
+/// Findings from the PR review (#181).
+extension ProfileTest {
+    static func testCopyAndOffloadGuards() {
+        let dir = storageTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let from = dir.appendingPathComponent("system_a.caf"), taken = dir.appendingPathComponent("taken.caf")
+        let theirs = Data("someone else's file".utf8)
+        try? Data(repeating: 7, count: 4096).write(to: from)
+        try? theirs.write(to: taken)
+        // The file turned up (iCloud sync) after the move was planned.
+        check("copy: a taken name fails", (try? AudioStorage.copyVerified(from: from.path, to: taken.path)) == nil)
+        check("copy: a file it didn't make is left alone", (try? Data(contentsOf: taken)) == theirs)
+        check("copy: the recording is still there", FileManager.default.fileExists(atPath: from.path))
+        let names = Set((try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? [])
+        check("copy: nothing half-made is left", names == ["system_a.caf", "taken.caf"])
+
+        let onlyMic: (URL) -> Bool = { $0.lastPathComponent == "mic.caf" }
+        check("offloaded: the mic track alone counts",
+              AudioStorage.anyOffloaded(["/a/system.caf", "/a/mic.caf"], isOffloaded: onlyMic))
+        check("offloaded: both here is fine",
+              !AudioStorage.anyOffloaded(["/a/system.caf", nil, ""], isOffloaded: onlyMic))
+    }
+}

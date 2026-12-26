@@ -129,6 +129,11 @@ enum AudioStorage {
         return values.ubiquitousItemDownloadingStatus != .current
     }
 
+    /// Any of a meeting's tracks: iCloud offloads files one by one.
+    static func anyOffloaded(_ paths: [String?], isOffloaded: (URL) -> Bool = isOffloaded) -> Bool {
+        paths.compactMap { $0?.nilIfEmpty }.contains { isOffloaded(URL(fileURLWithPath: $0)) }
+    }
+
     /// The paths that aren't in the archive folder: archived audio stays out
     /// of folder moves and compression (an iCloud archive may have offloaded
     /// it, and reading it would download it all).
@@ -162,16 +167,22 @@ enum AudioStorage {
         return moves
     }
 
-    /// Copies a file and checks the copy is whole; leaves no partial copy behind.
+    /// Copies a file and checks the copy is whole; leaves no partial copy
+    /// behind. It copies under a name of its own, then renames: `to` may have
+    /// been taken since the move was planned (iCloud sync), and that file
+    /// isn't ours to overwrite or remove. The rename fails if it's there.
     static func copyVerified(from: String, to: String) throws {
         let fm = FileManager.default
+        let temp = ((to as NSString).deletingLastPathComponent as NSString)
+            .appendingPathComponent(".\(UUID().uuidString).copying")
         do {
-            try fm.copyItem(atPath: from, toPath: to)
+            try fm.copyItem(atPath: from, toPath: temp)
             let a = try fm.attributesOfItem(atPath: from)[.size] as? Int64
-            let b = try fm.attributesOfItem(atPath: to)[.size] as? Int64
+            let b = try fm.attributesOfItem(atPath: temp)[.size] as? Int64
             guard a != nil, a == b else { throw CocoaError(.fileWriteUnknown) }
+            try fm.moveItem(atPath: temp, toPath: to)
         } catch {
-            try? fm.removeItem(atPath: to)
+            try? fm.removeItem(atPath: temp)
             throw error
         }
     }
