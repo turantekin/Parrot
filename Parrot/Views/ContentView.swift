@@ -243,7 +243,9 @@ struct ContentView: View {
     /// Starts the oldest opened file if WhisperKit is free; otherwise it stays
     /// queued and one of the onChange triggers above tries again. A file that
     /// can't be copied in is skipped, so it never blocks the ones behind it.
+    /// Imports the last session left unfinished go first.
     private func importNextOpenedAudio() {
+        recordingManager.resumeInterruptedImport()
         while recordingManager.canImport, let url = appSession.openedAudio.first {
             appSession.openedAudio.removeFirst()
             startImport(url)  // once one starts, canImport is false

@@ -129,6 +129,7 @@ enum ProfileTest {
         testReportTemplates()
         testProfiles2Migration()
         testScorecards()
+        testInterruptedImports()
         testRewriteReport()
         testImportAndReview()
         testNudgeModels()
@@ -5831,6 +5832,51 @@ enum ProfileTest {
             return "Call snapshot: fine.\n\nWhat went well:\n- Clear ask [00:05]"
         }
         func complete(system: String, user: String, maxTokens: Int) async throws -> String { "" }
+    }
+
+    @MainActor
+    static func testInterruptedImports() {
+        let schema = Schema([Meeting.self, TranscriptSegment.self, CallInsight.self, CallProfile.self, SpeakerProfile.self])
+        guard let container = try? ModelContainer(
+            for: schema, configurations: [ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)]
+        ) else { check("interrupted import: container", false); return }
+        let context = container.mainContext
+        let rm = RecordingManager(memory: MeetingMemory(directory: nil), chats: AskChatStore(directory: nil), provider: ReportRecorder())
+        rm.attachForHarness(modelContext: context)
+        let audio = FileManager.default.temporaryDirectory.appendingPathComponent("parrot-import-\(UUID().uuidString).mp3")
+        try? Data([0xFF]).write(to: audio)
+        defer { try? FileManager.default.removeItem(at: audio) }
+        func cutShort(_ title: String, imported: Date?, path: String) -> Meeting {
+            let m = Meeting(title: title, systemAudioPath: path)
+            m.importedAt = imported
+            m.status = .processing
+            context.insert(m)
+            return m
+        }
+        let second = cutShort("Second", imported: Date(timeIntervalSince1970: 200), path: audio.path)
+        let first = cutShort("First", imported: Date(timeIntervalSince1970: 100), path: audio.path)
+        let gone = cutShort("Audio gone", imported: .now, path: audio.path + ".missing")
+        let call = cutShort("Live call", imported: nil, path: audio.path)
+        try? context.save()
+
+        rm.recoverInterruptedRecordings(in: context)
+        check("interrupted import: starts over at the next launch, oldest first",
+              rm.interruptedImports == [first.id, second.id] && first.status == .processing && second.status == .processing)
+        check("interrupted import: fails when the audio is gone, like an empty call",
+              gone.status == .failed && call.status == .failed && gone.errorMessage != nil)
+        rm.resumeInterruptedImport()
+        check("interrupted import: waits for the speech model", rm.interruptedImports.count == 2 && rm.importProgress == nil)
+
+        // Quit again while it was starting over: no third try by itself.
+        let next = RecordingManager(memory: MeetingMemory(directory: nil), chats: AskChatStore(directory: nil), provider: ReportRecorder())
+        next.recoverInterruptedRecordings(in: context)
+        check("interrupted import: one automatic try, then it fails", next.interruptedImports.isEmpty && first.status == .failed)
+        check("transcribe again: offered on a failed import with its audio, never on a call",
+              next.canTranscribeAgain(first) && !next.canTranscribeAgain(gone) && !next.canTranscribeAgain(call))
+        let line = TranscriptSegment(startTime: 0, endTime: 1, text: "Hello.", speakerLabel: "Them", confidence: nil)
+        context.insert(line)
+        line.meeting = first
+        check("transcribe again: not once there is a transcript", !next.canTranscribeAgain(first))
     }
 
     @MainActor
