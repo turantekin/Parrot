@@ -23,6 +23,15 @@ extension RecordingManager {
 
     // MARK: Retention
 
+    /// Every file's folder is there. On an unplugged drive nothing can be
+    /// deleted: clearing the meeting's paths would leave the files behind for
+    /// good, so clean-up tries again once it's back.
+    nonisolated static func canDeleteAudio(paths: [String]) -> Bool {
+        paths.filter { !$0.isEmpty }.allSatisfy {
+            FileManager.default.fileExists(atPath: ($0 as NSString).deletingLastPathComponent)
+        }
+    }
+
     /// Applies the retention settings once. Returns (audio removed, meetings deleted).
     @discardableResult
     func applyRetention(now: Date = .now) -> (Int, Int) {
@@ -36,15 +45,31 @@ extension RecordingManager {
             Retention.Item(id: $0.id, date: $0.importedAt ?? $0.date,
                            hasAudio: $0.systemAudioPath.nilIfEmpty != nil || $0.micAudioPath?.nilIfEmpty != nil
                                || $0.screenVideoPath?.nilIfEmpty != nil,
-                           finished: $0.status == .done || $0.status == .failed)
+                           finished: $0.status == .done || $0.status == .failed,
+                           archived: Retention.isArchived(
+                               paths: [$0.systemAudioPath, $0.micAudioPath ?? "", $0.screenVideoPath ?? ""],
+                               archive: AudioStorage.archiveChosen))
         }
         let due = Retention.due(items, now: now, audioDays: audioDays, meetingDays: meetingDays)
         let byID = Dictionary(meetings.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         for id in due.meetings {
             if let m = byID[id], !(isRecording && currentMeeting?.id == id) { delete(m) }
         }
-        for id in due.audio {
-            guard let m = byID[id] else { continue }
+        if Retention.audioAction == .archive {
+            // Moving is slow (it copies): it runs on its own and is counted as
+            // it goes. With no reachable archive folder, nothing happens:
+            // never delete in its place.
+            let toArchive = due.audio.compactMap { byID[$0] }
+            if let archive = AudioStorage.archiveFolder(), !toArchive.isEmpty {
+                Task { _ = await archiveAudio(toArchive, into: archive) }
+            } else if !toArchive.isEmpty {
+                NSLog("Parrot: clean-up wants to archive \(toArchive.count) meeting(s), but the archive folder isn't reachable")
+            }
+        }
+        for id in due.audio where Retention.audioAction == .delete {
+            guard let m = byID[id],
+                  Self.canDeleteAudio(paths: [m.systemAudioPath, m.micAudioPath ?? "", m.screenVideoPath ?? ""])
+            else { continue }
             // The screen recording goes with the audio (same clean-up rule).
             for path in [m.systemAudioPath.nilIfEmpty, m.micAudioPath?.nilIfEmpty,
                          m.screenVideoPath?.nilIfEmpty].compactMap({ $0 }) {

@@ -1,7 +1,8 @@
 import Foundation
 
-/// Automatic clean-up: delete call audio (keeping transcript and report)
-/// and/or whole meetings after a set number of days. Off by default; runs
+/// Automatic clean-up: delete call audio (keeping transcript and report),
+/// or move it to an archive folder, and/or delete whole meetings after a set
+/// number of days. Off by default; runs
 /// at launch and hourly. Never touches a meeting that's still recording or
 /// processing.
 enum Retention {
@@ -16,6 +17,28 @@ enum Retention {
         let date: Date
         let hasAudio: Bool
         let finished: Bool
+        /// Every file already sits in the archive folder (#160): not due again.
+        var archived = false
+    }
+
+    /// What happens to call audio once it's due (#160). Delete is the default.
+    enum AudioAction: String { case delete, archive }
+    static let audioActionKey = "retentionAudioAction"
+
+    static func audioAction(_ stored: String?) -> AudioAction {
+        stored.flatMap(AudioAction.init(rawValue:)) ?? .delete
+    }
+
+    static var audioAction: AudioAction {
+        audioAction(UserDefaults.standard.string(forKey: audioActionKey))
+    }
+
+    /// All of a meeting's files are inside the archive folder.
+    static func isArchived(paths: [String], archive: URL?) -> Bool {
+        guard let archive else { return false }
+        let prefix = archive.standardizedFileURL.path + "/"
+        let files = paths.filter { !$0.isEmpty }
+        return !files.isEmpty && files.allSatisfy { URL(fileURLWithPath: $0).standardizedFileURL.path.hasPrefix(prefix) }
     }
 
     /// What's due: meetings older than `meetingDays` go entirely; others
@@ -28,7 +51,7 @@ enum Retention {
             let age = now.timeIntervalSince(item.date)
             if meetingDays > 0, age > Double(meetingDays) * day {
                 meetings.append(item.id)
-            } else if audioDays > 0, item.hasAudio, age > Double(audioDays) * day {
+            } else if audioDays > 0, item.hasAudio, !item.archived, age > Double(audioDays) * day {
                 audio.append(item.id)
             }
         }

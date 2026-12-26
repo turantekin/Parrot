@@ -86,7 +86,10 @@ struct MeetingDetailView: View {
             // Audio player bar — persists above the tabs (drives transcript +
             // insight seeking). Needs a real audio file: a recovered call whose .caf
             // couldn't be finalized has its path cleared, so hide the dead control.
-            if meeting.status == .done || meeting.status == .processing,
+            if meeting.status == .done || meeting.status == .processing, audioMissing {
+                missingAudioNote
+                Divider()
+            } else if meeting.status == .done || meeting.status == .processing,
                meeting.systemAudioPath.nilIfEmpty != nil {
                 audioPlayerBar
                 Divider()
@@ -868,7 +871,7 @@ struct MeetingDetailView: View {
                 Divider()
             }
             if !nameVoicesCardVisible, meeting.status == .done,
-               meeting.systemAudioPath.nilIfEmpty != nil {
+               meeting.systemAudioPath.nilIfEmpty != nil, !audioMissing {
                 // Re-run on-device speaker detection — fixes old meetings
                 // recorded before real diarization, and bad splits after
                 // threshold tuning. Lives inside the card when it's shown.
@@ -1063,6 +1066,7 @@ struct MeetingDetailView: View {
     private var nameVoicesCardVisible: Bool {
         meeting.status == .done && meeting.otherSpeakerLabels.count >= 2
             && !unnamedSpeakerLabels.isEmpty && !meeting.speakerPromptDismissed
+            && !audioMissing  // nothing to listen to yet
     }
 
     private var detectSpeakersButton: some View {
@@ -1191,7 +1195,47 @@ struct MeetingDetailView: View {
 
     // MARK: - Audio Playback
 
+    /// The meeting points at audio that isn't there: its folder is on a drive
+    /// that isn't connected, or the file was moved by hand (#160).
+    private var audioMissing: Bool {
+        guard let path = meeting.systemAudioPath.nilIfEmpty else { return false }
+        return !FileManager.default.fileExists(atPath: path) || audioOffloaded
+    }
+
+    /// Archived to iCloud Drive and not downloaded: opening it in the player
+    /// would freeze the window until the whole file downloads. Either track.
+    private var audioOffloaded: Bool {
+        AudioStorage.anyOffloaded([meeting.systemAudioPath, meeting.micAudioPath])
+    }
+
+    private var missingAudioNote: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "waveform.slash")
+                .foregroundStyle(Theme.Colors.ink2)
+            Text(audioOffloaded
+                 ? "The audio is downloading from iCloud. Open this meeting again in a moment."
+                 : "Audio not available. It may be on a drive that isn't connected.")
+                .font(Theme.Typography.secondary)
+                .foregroundStyle(Theme.Colors.ink2)
+            Spacer()
+            Button("Show Folder") {
+                let folder = (meeting.systemAudioPath as NSString).deletingLastPathComponent
+                let open = FileManager.default.fileExists(atPath: folder) ? folder : AudioStorage.directory().path
+                NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: open)
+            }
+        }
+        .padding(.horizontal, Theme.Metrics.pad)
+        .padding(.vertical, 8)
+        .task(id: meeting.id) {
+            for path in [meeting.systemAudioPath.nilIfEmpty, meeting.micAudioPath?.nilIfEmpty].compactMap({ $0 })
+            where AudioStorage.isOffloaded(URL(fileURLWithPath: path)) {
+                try? FileManager.default.startDownloadingUbiquitousItem(at: URL(fileURLWithPath: path))
+            }
+        }
+    }
+
     private func prepareAudioPlayer() {
+        guard !audioMissing else { return }
         // Two separate tracks were recorded: system audio ("Them") and the mic
         // ("Me"). Load both so playback contains the full conversation, not just
         // the other side.

@@ -53,6 +53,9 @@ struct SettingsView: View {
     @Environment(RecordingManager.self) private var recordingManager
     @AppStorage("whisperModel") private var selectedModel = "base"
     @AppStorage("appearance") private var appearance = Appearance.system
+    @AppStorage(RecordingManager.compressKey) private var compressAudio = true
+    /// A new audio folder (nil = back to the built-in one) waiting for "Move".
+    @State private var folderChoice: FolderChoice?
     @AppStorage(ParrotAppDelegate.hideDockKey) private var hideDock = false
     @AppStorage("copilotEnabled") private var copilotEnabled = false
     @AppStorage(LiveNudgeSession.defaultsKey) private var liveNudges = true
@@ -214,6 +217,57 @@ struct SettingsView: View {
                maxHeight: isEmbedded ? .infinity : nil)
     }
 
+    // MARK: - Audio folder (#160)
+
+    struct FolderChoice {
+        let url: URL?
+        let count: Int
+        let bytes: Int64
+        /// The folder being left, when it can't be reached: its recordings can't move.
+        var unreachable: String? = nil
+
+        var title: String { count > 0 ? "Move recordings?" : "Change folder?" }
+        var confirm: String { count > 0 ? "Move" : "Change" }
+
+        var message: String {
+            let name = url?.lastPathComponent ?? "the built-in folder"
+            let stays = unreachable.map { " Recordings already in \($0) stay there, and play when it's connected." } ?? ""
+            guard count > 0 else { return "New recordings will be saved in \(name)." + stays }
+            let size = ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+            return "Parrot will move \(count) recording\(count == 1 ? "" : "s") (\(size)) to \(name). New recordings will be saved there too." + stays
+        }
+    }
+
+    private func chooseAudioFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.prompt = "Choose"
+        panel.message = "Choose where Parrot keeps recordings."
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        confirmFolder(url)
+    }
+
+    private func confirmFolder(_ url: URL?) {
+        let target = url ?? AudioStorage.builtIn()
+        let (count, bytes) = recordingManager.audioToMove(into: target)
+        folderChoice = FolderChoice(url: url, count: count, bytes: bytes,
+                                    unreachable: AudioStorage.usingFallback ? AudioStorage.chosen?.lastPathComponent : nil)
+    }
+
+    private func applyFolder(_ choice: FolderChoice) {
+        if let url = choice.url {
+            do { try AudioStorage.setFolder(url) } catch {
+                NSLog("Parrot: couldn't keep access to the audio folder: \(error.localizedDescription)")
+                return
+            }
+        } else {
+            AudioStorage.clearFolder()
+        }
+        Task { await recordingManager.moveAudio(to: AudioStorage.directory()) }
+    }
+
     // MARK: - General
 
     private var generalPage: some View {
@@ -254,11 +308,54 @@ struct SettingsView: View {
                                 .truncationMode(.middle)
                         }
                         Spacer(minLength: 12)
+                        Button("Change…") { chooseAudioFolder() }
+                            .disabled(recordingManager.storageProgress != nil)
                         Button("Show in Finder") {
                             NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: path)
                         }
                     }
                 }
+                if AudioStorage.usingFallback {
+                    SettingsRow {
+                        Text("Can't reach \(AudioStorage.chosen?.lastPathComponent ?? "your chosen folder"). New recordings go to the built-in folder until it's back.")
+                            .font(Theme.Typography.secondary)
+                            .foregroundStyle(Theme.Colors.warn)
+                    }
+                }
+                if AudioStorage.chosen != nil || AudioStorage.usingFallback {
+                    SettingsLabeledRow(title: "Built-in folder", detail: "Move recordings back inside Parrot.") {
+                        Button("Use Built-in Folder") { confirmFolder(nil) }
+                            .disabled(recordingManager.storageProgress != nil)
+                    }
+                }
+                SettingsToggleRow(
+                    title: "Compress recordings after each call",
+                    detail: "Speech-quality audio, about 25 times smaller. Transcripts are not affected.",
+                    isOn: $compressAudio
+                )
+                if let progress = recordingManager.storageProgress {
+                    SettingsLabeledRow(title: "\(progress.label) \(min(progress.done + 1, progress.total)) of \(progress.total)…") {
+                        ProgressView(value: Double(progress.done), total: Double(max(progress.total, 1)))
+                            .frame(width: 120)
+                    }
+                } else if recordingManager.uncompressedBytes > 0 {
+                    SettingsLabeledRow(
+                        title: "Older recordings",
+                        detail: "\(ByteCountFormatter.string(fromByteCount: recordingManager.uncompressedBytes, countStyle: .file)) are not compressed yet."
+                    ) {
+                        Button("Compress Now") { recordingManager.compressExisting() }
+                            .disabled(recordingManager.isRecording)
+                    }
+                }
+            }
+            .task { await recordingManager.refreshUncompressedBytes() }
+            .alert(folderChoice?.title ?? "", isPresented: Binding(
+                get: { folderChoice != nil }, set: { if !$0 { folderChoice = nil } }
+            ), presenting: folderChoice) { choice in
+                Button(choice.confirm) { applyFolder(choice) }
+                Button("Cancel", role: .cancel) {}
+            } message: { choice in
+                Text(choice.message)
             }
 
             SettingsCard(title: "About") {
