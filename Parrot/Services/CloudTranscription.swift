@@ -48,6 +48,7 @@ enum TranscriptionLanguage {
         ("fr", "French"), ("it", "Italian"), ("pt", "Portuguese"), ("nl", "Dutch"),
         ("ru", "Russian"), ("ar", "Arabic"), ("zh", "Chinese"), ("ja", "Japanese"),
         ("ko", "Korean"), ("hi", "Hindi"), ("ta", "Tamil"),
+        ("sk", "Slovak"),
     ]
 
     /// Nova-3 `language=multi` code-switches across these 55 (Deepgram's
