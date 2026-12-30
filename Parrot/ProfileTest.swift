@@ -2521,6 +2521,8 @@ enum ProfileTest {
         check("lang: Deepgram auto covers every picker language",
               TranscriptionLanguage.options.allSatisfy { TranscriptionLanguage.deepgramMulti.contains($0.code) })
         check("lang: Tamil is in the picker", TranscriptionLanguage.name("ta") == "Tamil")
+        check("lang: Slovak is in the picker", TranscriptionLanguage.name("sk") == "Slovak")
+        check("lang: Slovak call pinned to Russian → offer Slovak", m("ru", .local, "sk", 0.95) == "sk")
     }
 
     // The #20 budget controls: pace presets, the live context window, pause.
